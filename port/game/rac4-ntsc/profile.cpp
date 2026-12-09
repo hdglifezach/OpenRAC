@@ -160,6 +160,42 @@ std::optional<host::LiveMoby> read_live_moby(
     return live;
 }
 
+// A class's bangles, as Going Commando's and Up Your Arsenal's: parts of its mesh past its LOD
+// lists, which a moby draws by the bits of its bangle word. Deadlocked's is at +0x74 (an s16;
+// MobyProc, func_00470BF0 0x00471274, and its bltz at 0x00471738): bit 15 clear, the class's mesh
+// and the bangles of the bits set; set, those bangles alone (bangle 0 for none). His head is one:
+// in Boot Camp his word is 0x1002, the armour's collar (1) and helmeted head (12). The export has
+// each bangle as a class of its own (extractor/moby_class.py, BANGLE_CLASSES).
+constexpr std::uint32_t kMobyBangles = 0x74u;
+constexpr int kBangleClasses = 100000;
+constexpr int kBangles = 15;
+
+// Adds `live` to `mobys` once for each part the game draws of it: its class's mesh, its bangles.
+void add_drawn_parts(
+    std::span<const std::uint8_t> ram, const host::LiveMoby& live, std::vector<host::LiveMoby>& mobys
+) {
+    const auto word = at<std::int16_t>(ram, live.address + kMobyBangles);
+    if (word == 0 || live.class_id <= 0) {
+        mobys.push_back(live);
+        return;
+    }
+    const int owner = live.model_class > 0 ? live.model_class : live.class_id;
+    unsigned mask = static_cast<std::uint16_t>(word) & 0x7FFFu;
+    if (word < 0) {
+        mask = std::max(mask, 1u);
+    } else {
+        mobys.push_back(live);
+    }
+    for (int bangle = 0; bangle < kBangles; ++bangle) {
+        if ((mask & (1u << bangle)) != 0) {
+            host::LiveMoby part = live;
+            part.model_class = kBangleClasses + owner * 16 + bangle;
+            part.model_only = true;
+            mobys.push_back(part);
+        }
+    }
+}
+
 float colour_byte(std::span<const std::uint8_t> ram, std::uint32_t address) {
     return static_cast<float>(at<std::uint32_t>(ram, address) & 0xFFu) / 255.0f;
 }
@@ -230,7 +266,7 @@ host::GameState read_game_state(
             continue;
         }
         if (const auto live = read_live_moby(ram, m, tables)) {
-            s.mobys.push_back(*live);
+            add_drawn_parts(ram, *live, s.mobys);
         }
     }
     return s;
@@ -251,8 +287,9 @@ public:
     void add_moby(
         std::span<const std::uint8_t> ram, std::uint32_t moby, std::vector<host::LiveMoby>& mobys
     ) const override {
+        // With its bangles (add_drawn_parts).
         if (const auto live = read_live_moby(ram, moby, class_tables())) {
-            mobys.push_back(*live);
+            add_drawn_parts(ram, *live, mobys);
         }
     }
 
@@ -277,6 +314,12 @@ public:
     std::uint32_t moby_joint_cache() const override { return 0x58u; }
 
     std::uint32_t moby_pvars() const override { return kMobyPvars; }
+
+    // MobyProc's glow list reads the colour at +0x60 (func_00470BF0, 0x004720C8).
+    std::uint32_t moby_glow_word() const override { return 0x60; }
+
+    // Boot Camp's target robots (class 0x2129) set 0x2000 and pulse their alpha byte 120..170.
+    unsigned moby_hologram_mode() const override { return 0x2000; }
 
     std::uint32_t shadow_directions() const override {
         return openrac_guest_overlay() >= 0

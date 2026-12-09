@@ -529,6 +529,10 @@ def moby_classes(level) -> dict[int, MobyClass | None]:
     for class_id, (blob, remap) in level.scene_classes.items():
         if result.get(class_id) is None or result[class_id].mesh is None:
             result[class_id] = lenient(level, blob, remap, class_id, fmt)
+            # Deadlocked's armour keeps his head (and its other looks) in bangles: his bangle word
+            # (+0x74) picks them (0x1002 in Boot Camp: the collar, 1, and the helmeted head, 12).
+            if fmt.moby_bangles:
+                result.update(bangle_classes(blob, remap, class_id, fmt, level.problems))
     # His ship's hull is the disc's in every level, over any class 3412 of the level's own: the
     # game loads it over the class on each load (func_002925F0, from func_L00_002A3B88).
     for number, body in enumerate(level.ship_bodies):

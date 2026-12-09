@@ -324,7 +324,9 @@ TickDisplayList capture_display_list(
             const std::uint32_t id = (lo >> 28) & 7;
             append(tag_at + 8, 8);  // the two VIF codes in the tag
             const std::uint32_t after = tag_at + 16;
-            if (from_spr && id != 0 && id != 3 && id != 4) {
+            // Only NEXT and CALL use ADDR for the next tag. CNT, RET and END ignore it,
+            // including the scratchpad bit, and transfer the inline payload from RAM.
+            if (from_spr && (id == 2 || id == 5)) {
                 break;  // a chain continuing in the scratchpad: not followed
             }
             switch (id) {
@@ -450,6 +452,7 @@ void direct_packets(
     const std::uint8_t* strip_st = nullptr;
     const std::uint8_t* strip_rgba = nullptr;
     const std::uint8_t* strip_xyz = nullptr;
+    std::uint32_t strip_xyz_stride = 12;  // V3-32, or V4-32 (16) with a w the strip program ignores
     std::uint32_t strip_count = 0;
     bool strip_tag = false;
     std::uint32_t surface = 0;
@@ -869,9 +872,12 @@ void direct_packets(
                 } else if (strip_tag && address == 2 && vn == 3 && vl == 2
                            && count == strip_count) {
                     strip_rgba = data;
-                } else if (strip_tag && address == 3 && vn == 2 && vl == 0
+                } else if (strip_tag && address == 3 && (vn == 2 || vn == 3) && vl == 0
                            && count == strip_count) {
+                    // Deadlocked's primitive batches (func_0044D938, the Boot Camp pad's light
+                    // column) unpack their positions as V4-32.
                     strip_xyz = data;
+                    strip_xyz_stride = vn == 3 ? 16 : 12;
                 }
                 if (vn == 3 && vl == 0) {
                     for (std::uint32_t q = 0; q < count; ++q) {
@@ -958,7 +964,7 @@ void direct_packets(
                 }
                 for (std::uint32_t k = 0; k < strip_count; ++k) {
                     renderer::EffectVertex v;
-                    std::memcpy(&v.x, strip_xyz + k * 12, 12);
+                    std::memcpy(&v.x, strip_xyz + k * strip_xyz_stride, 12);
                     std::memcpy(&v.s, strip_st + k * 8, 8);
                     std::memcpy(&v.rgba, strip_rgba + k * 4, 4);
                     decoded.strip_vertices.push_back(v);
@@ -2530,7 +2536,13 @@ TickMobys pose_mobys(
             if (b[0x73] != 0) {
                 instance.lights = -1 - static_cast<int>(b[0x73]);
             }
-            if ((mode & 0x200) != 0) {
+            const unsigned hologram = g->render.profile->moby_hologram_mode();
+            if (hologram != 0 && (mode & hologram) != 0) {
+                // A hologram (GameProfile::moby_hologram_mode): added at half its alpha byte, so
+                // its pulse shows and the room shows through it.
+                instance.blend = 2;
+                instance.tint[3] = static_cast<float>(alpha) / 256.0f;
+            } else if ((mode & 0x200) != 0) {
                 instance.blend = 2;
                 instance.tint[3] = static_cast<float>(alpha) / 128.0f;
             } else if (fade < 0x80 || (mode & 8) != 0) {
@@ -2550,8 +2562,11 @@ TickMobys pose_mobys(
             }
         }
         // Its light word (+0x38: set 0, set 1, the cross-fade) and ambient colour (+0x3C), as
-        // MobyProc reads them to light it.
-        if (!g->render.level.light_sets.empty() && m.address + 0x100 <= ram.size()) {
+        // MobyProc reads them to light it. The sets are the level's, or, for a game whose program
+        // keeps its own bank (GameProfile::light_bank, which light_scene copies each tick), that
+        // bank's: Deadlocked's levels export none.
+        if ((!g->render.level.light_sets.empty() || g->render.profile->light_bank() != 0)
+            && m.address + 0x100 <= ram.size()) {
             const std::uint8_t* b = ram.data() + m.address;
             instance.moby_light =
                 {static_cast<float>(b[0x38]),

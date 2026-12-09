@@ -237,6 +237,10 @@ public:
     // mode has bit 0x10 (MobyProc's glow list).
     virtual std::uint32_t moby_glow_word() const { return 0x90; }
 
+    // Returns the mode bit (+0x34) a moby drawn as a hologram has, 0 for a game without one:
+    // MobyProc gives it a pass of its own, which the frontend draws added at half its alpha byte.
+    virtual unsigned moby_hologram_mode() const { return 0; }
+
     // Returns where a moby keeps its update function's address, its pvars' address and its
     // rotation (three floats). The debug overlay's moby inspector and the moby log read them.
     virtual std::uint32_t moby_update() const { return 0x74; }
