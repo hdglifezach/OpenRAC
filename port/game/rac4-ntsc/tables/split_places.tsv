@@ -17,3 +17,7 @@ func_L00_00540E68	func_L01_00690E20	01:00690E20,02:00640DA0,04:00640C30,05:00667
 # func_L00_0069C148 (a UI element's float getter after a vtable type check): level 0's copy returns lwc1 +0x1C, the levels'
 # copies +0x14 (OG's fingerprint-fold scan, work/og/fingerprint_fold_scan.md); the fingerprint masks the load's offset.
 func_L00_0069C148	func_L01_00659100	01:00659100,02:006090F0,04:00608F80,05:0062F6C0,06:006016F0,07:005F4808,08:0060C058,10:00616990,11:00603A38,13:0061CF80,14:00616C50,15:00627250,41:005C0B50
+# func_L00_0061E540 (28-byte wrapper -> func_L00_0062CAC8): 13:003E1580 is func_L01_004C6030's
+# copy (-> func_L01_00591BD8(object, state, -1)), folded by fingerprint; func_L01_004C49D0
+# passed a Moby* and crashed writing 0xA3AF8BA8 in func_L00_0062CAC8 (Thing 6).
+func_L00_0061E540	func_L13_003E1580	13:003E1580
