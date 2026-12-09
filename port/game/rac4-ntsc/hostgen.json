@@ -195,6 +195,12 @@
     "src/core/0015EF00.c",
     "src/game/00512748.c",
     "src/overlays/shared/L01_00584068.c",
+    "src/overlays/shared/L01_00585CA0.c",
+    "src/overlays/shared/L01_00585C00.c",
+    "src/overlays/shared/L01_004E4500.c",
+    "src/overlays/shared/L01_00569ED8.c",
+    "src/overlays/shared/L01_0056B5B0.c",
+    "src/overlays/shared/L01_0056B9D0.c",
     "src/overlays/shared/L00_006CE468.c",
     "src/overlays/l00_multiplayer_menu/L00_005081E0.c",
     "src/overlays/shared/L01_00677E70.c"

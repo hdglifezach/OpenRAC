@@ -24,6 +24,8 @@
 #define FRONT_END_EXIT 0x0021EDBCu
 #define SEEN_PICTURES 0x00221F20u
 #define SEEN_PICTURES_BYTES 4
+#define CHALLENGES 0x001F87F0u
+#define CHALLENGE_BLOCK 0x304u
 
 static int loaded_overlay = OPENRAC_OVERLAY_EXE;
 
@@ -152,6 +154,19 @@ void rac4_program_probe(void) {
          * request_level_change(1, 1, -1). Writing only the next level skipped those words. */
         func_004E5550();
     } else {
+        /* A planet's challenges: 12-byte records in its 0x304-byte progress block at 0x001F87F0,
+         * status at +8 (bit 1 = available) and attempts at +9. A fresh game has none for any planet
+         * but Dreadzone, so the level stops at an empty CHALLENGES menu. Marking the first one
+         * available makes level entry (func_0046AC80's scan) pick and start it, as in retail.
+         * OPENRAC_RAC4_CHALLENGE=0 keeps the empty menu. */
+        const char* challenge = openrac_env_string("OPENRAC_RAC4_CHALLENGE");
+        if (level <= 20 && (challenge == NULL || strcmp(challenge, "0") != 0)) {
+            uint8_t* first = G(CHALLENGES + (gaddr)((level - 1) % 20) * CHALLENGE_BLOCK);
+            if (first[8] == 0) {
+                first[8] = 2;
+                first[9] = 0;
+            }
+        }
         set_word(NEXT_LEVEL, (int32_t)level);
         set_word(FRONT_END_EXIT, 1);
     }
