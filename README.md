@@ -1,3 +1,5 @@
+> **Deadlocked progress:** [See the gameplay clips, stills, and current status](docs/deadlocked/PROGRESS.md).
+
 <h1 align="center">
   <a href="https://openrac.dev/">
     <picture>
