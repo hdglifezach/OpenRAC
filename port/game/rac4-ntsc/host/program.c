@@ -161,3 +161,31 @@ void rac4_program_probe(void) {
      * the last, its random pick never ends. A new game starts them clear. */
     memset(G(SEEN_PICTURES), 0, SEEN_PICTURES_BYTES);
 }
+
+/* func_004F24A8 (the boot program's copy): a level's number to the planet the loading screen
+ * names (0 none, 1-4), through a jump table at 0x003D32B0 whose cases are 8-byte returns the
+ * decompilation splits into functions of their own (func_004F24F8 1, func_004F2500 2,
+ * func_004F2508 3, func_004F2510 4; 0x004F24F0 and func_004F2518 0). Translated, a jump to one of
+ * those is a jump out of the function, which returned no value: levels 6, 7, 8, 10, 11, 13, 14 and
+ * 15 then read through a bad pointer in func_00462160 (0x0205C110) at their load. */
+int func_004F24A8__game(int a0);
+
+int func_004F24A8(int a0) {
+    if (openrac_guest_overlay() >= 0) {
+        return func_004F24A8__game(a0); /* a level's copy: its own table and cases */
+    }
+    int32_t index = a0 - 1;
+    if (GREF(int32_t, 0x0021EDD4u) == 0 && GREF(int32_t, 0x0021EDD8u) == 1) {
+        index = a0 - 0x15; /* split screen's levels */
+    }
+    if ((uint32_t)index >= 15u) {
+        return 0;
+    }
+    switch (GREF(uint32_t, 0x003D32B0u + 4u * (uint32_t)index)) {
+    case 0x004F24F8u: return 1;
+    case 0x004F2500u: return 2;
+    case 0x004F2508u: return 3;
+    case 0x004F2510u: return 4;
+    default: return 0;
+    }
+}
