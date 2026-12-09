@@ -252,6 +252,11 @@ public:
     // Returns whether a moby's pose layers keep records (scene::set_moby_layer_records).
     virtual bool moby_layer_records() const { return false; }
 
+    // Offset in a moby record of the pointer to its live pose-matrix cache (0x40 bytes per joint,
+    // paired with 3x4 inverse-bind skeleton matrices at class +0x14; Deadlocked keeps it at +0x58).
+    // 0 for games posed from keyframe tables (RaC1-3).
+    virtual std::uint32_t moby_joint_cache() const { return 0; }
+
     // Whether the frame shown is the display list the game sends each tick, rather than one of
     // two list buffers it alternates (shown_chain()).
     virtual bool sends_display_list() const { return false; }

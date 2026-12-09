@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <limits>
 #include <mutex>
@@ -265,6 +266,8 @@ std::vector<std::uint8_t> unpack(
 std::uint32_t g_anim_fields = 0x50;
 // Whether the pose layers keep records (set_moby_layer_records).
 bool g_layer_records = false;
+// Offset of live joint-pose cache pointer in a moby record (Deadlocked: 0x58; 0 = disabled).
+std::uint32_t g_joint_cache = 0;
 
 }  // namespace
 
@@ -282,6 +285,10 @@ void set_moby_anim_fields(std::uint32_t first) {
 
 void set_moby_layer_records(bool records) {
     g_layer_records = records;
+}
+
+void set_moby_joint_cache(std::uint32_t offset) {
+    g_joint_cache = offset;
 }
 
 void set_moby_class_region(std::span<const std::uint8_t> bytes, std::uint32_t address) {
@@ -427,6 +434,84 @@ std::vector<rac1::JointMatrix> evaluate_moby(
     }
     const std::size_t joints = at<std::uint8_t>(ram, cls + 0x08);
     const auto skeleton = at<std::uint32_t>(ram, cls + 0x14);
+    if (g_joint_cache != 0 && keys == nullptr) {
+        const std::size_t moby_joints = at<std::uint8_t>(ram, moby + g_joint_cache - 1);
+        const auto cache = at<std::uint32_t>(ram, moby + g_joint_cache);
+        const int dbg_oc = at<std::int16_t>(ram, moby + 0xBC);
+        static int dbg_r = 0, dbg_c = 0;
+        const bool log_this = bind && ((dbg_oc == 8554 && ++dbg_r == 400) || (dbg_oc == 10 && ++dbg_c == 400));
+        if (log_this) {
+            std::fprintf(stderr, "[DBG_POSE] oc=%d moby=0x%08x cls=0x%08x joints=%zu moby_joints=%zu cache=0x%08x skel=0x%08x\n",
+                dbg_oc, moby, cls, joints, moby_joints, cache, skeleton);
+        }
+        if (joints == 0 || joints > kMaxJoints || moby_joints == 0 || moby_joints > joints
+            || cache == 0 || !inside(ram, cache, 0x40 * moby_joints)
+            || (bind && !inside(ram, skeleton, 0x30 * moby_joints))) {
+            return {};
+        }
+        std::vector<rac1::JointMatrix> out(joints, rac1::kIdentityJoint);
+        for (std::size_t j = 0; j < moby_joints; ++j) {
+            rac1::JointMatrix p{};
+            for (std::size_t r = 0; r < 4; ++r) {
+                for (std::size_t c = 0; c < 4; ++c) {
+                    p[r][c] = at<float>(
+                        ram, cache + static_cast<std::uint32_t>(0x40 * j + 0x10 * r + 4 * c)
+                    );
+                    if (!std::isfinite(p[r][c])) {
+                        return {};
+                    }
+                }
+            }
+            if (j == 0) {
+                const float n0 = p[0][0] * p[0][0] + p[0][1] * p[0][1] + p[0][2] * p[0][2];
+                if (!(n0 > 1.0e-6f)) {
+                    return {};
+                }
+            }
+            if (!bind) {
+                out[j] = p;
+                continue;
+            }
+            // Deadlocked stores inverse-bind matrices as 3 rows of 4 floats (translation in column 3).
+            // VU0 0xA40 (vu_m43_basis) multiplies pose basis rows p[0..2] by columns of cls+0x14,
+            // so s[i][r] holds row r, column i for i in 0..3.
+            float s[4][3]{};
+            for (std::size_t r = 0; r < 3; ++r) {
+                const std::uint32_t row_addr =
+                    skeleton + static_cast<std::uint32_t>(0x30 * j + 0x10 * r);
+                s[0][r] = at<float>(ram, row_addr);
+                s[1][r] = at<float>(ram, row_addr + 4);
+                s[2][r] = at<float>(ram, row_addr + 8);
+                s[3][r] = at<float>(ram, row_addr + 12);
+            }
+            rac1::JointMatrix f{};
+            for (std::size_t i = 0; i < 3; ++i) {
+                for (std::size_t c = 0; c < 3; ++c) {
+                    f[i][c] = p[0][c] * s[i][0] + p[1][c] * s[i][1] + p[2][c] * s[i][2];
+                }
+                f[i][3] = 0.0f;
+            }
+            for (std::size_t c = 0; c < 3; ++c) {
+                f[3][c] = p[0][c] * s[3][0] + p[1][c] * s[3][1] + p[2][c] * s[3][2] + p[3][c];
+            }
+            f[3][3] = 1.0f;
+            for (const auto& row : f) {
+                for (const float x : row) {
+                    if (!std::isfinite(x)) {
+                        return {};
+                    }
+                }
+            }
+            out[j] = f;
+            if (log_this && j < 4) {
+                std::fprintf(stderr, "  j=%zu P0=(%.3f,%.3f,%.3f) P3=(%.2f,%.2f,%.2f) S0=(%.3f,%.3f,%.3f) S3=(%.2f,%.2f,%.2f) F3=(%.2f,%.2f,%.2f)\n",
+                    j, p[0][0], p[0][1], p[0][2], p[3][0], p[3][1], p[3][2],
+                    s[0][0], s[0][1], s[0][2], s[3][0], s[3][1], s[3][2],
+                    f[3][0], f[3][1], f[3][2]);
+            }
+        }
+        return out;
+    }
     const auto common_trans = at<std::uint32_t>(ram, cls + 0x18);
     if (joints == 0 || joints > kMaxJoints || !inside(ram, skeleton, 0x40 * joints)
         || !inside(ram, common_trans, 0x10 * joints)) {

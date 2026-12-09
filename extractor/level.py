@@ -43,6 +43,12 @@ SHIP_TEXTURE = 1300
 CLANK_TEXTURE = 1310
 # The pictures of the classes a level's scenes load (Up Your Arsenal), past all his looks'.
 SCENE_TEXTURES = 3000
+# The pictures of the classes a Deadlocked level's missions load, past scene textures.
+MISSION_TEXTURES = 4000
+# Deadlocked's player class, which the game gives armour 0's mesh at run time (wads.WadDisc.armor),
+# and the places of that armour's pictures.
+ARMOR_CLASS = 9207
+ARMOR_TEXTURES = 9000
 # What a moby class table entry's word +8 binds over all of the class's faces at load
 # (games.Format.bound_textures; Up Your Arsenal's class loader, Veldin's func_L01_0042B4F8): 1 his ship's
 # picture (the ship's parts 4308 to 4325 and hull 3412, as Going Commando's), 2 Clank's (601, 87).
@@ -263,7 +269,7 @@ def unswizzle(pixels: bytes, width: int, inverse: bool = False) -> bytes:
     out in its memory: each 32-byte run of a pair of rows holds blocks of four columns by four
     rows, every other run turned by one byte. The mapping is Wrench's map_pixel_index_rac4
     (src/core/texture.cpp, GPL-3.0-or-later), written out again: stored byte i is pixel (x, y).
-    INVERSE: pixel i is stored byte (x, y), the way Wrench reads Deadlocked's sky textures."""
+    INVERSE: pixel i is stored byte (x, y), used to swizzle rows back into GS order."""
     out = bytearray(len(pixels))
     for i, value in enumerate(pixels):
         pair = i // (width * 2)
@@ -334,6 +340,10 @@ def load_wad_level(source, entry: dict) -> Level:
         hero_files(level, source)
     if version.scene_classes:
         scene_classes(level, source.scene_class_lumps(entry))
+    if version.level_header == 0xc68:
+        mission_classes(level, source.mission_class_lumps(entry))
+    if version.armor_header and ARMOR_CLASS in {unpack("<i", e, 4)[0] for e in level.table(0x18, 32)}:
+        armor_class(level, source.armor(0))
     return level
 
 
@@ -396,6 +406,84 @@ def scene_classes(level: Level, lumps: list[bytes]) -> None:
                 level.problems.append(f"scene class {class_id}: pictures not read")
                 continue
             level.scene_classes[class_id] = (blob, keys + [keys[-1]] * (16 - len(keys)))
+
+
+def mission_classes(level: Level, lumps: list[bytes]) -> None:
+    """Deadlocked's missions load extra moby classes on top of the level's core table (level header
+    +0x460). Each unpacked WAD starts with a 16-byte header (count at +0), then count 16-byte
+    entries of (class_id, mesh_offset, pictures_offset, 0); pictures use the same PIF table as
+    scene_classes."""
+    own = {unpack("<i", entry, 4)[0] for entry in level.table(0x18, 32)}
+    place = MISSION_TEXTURES
+    for raw in lumps:
+        try:
+            lump = decoded(raw)
+        except FormatError as exc:
+            level.problems.append(f"mission classes: not unpacked ({exc})")
+            continue
+        if len(lump) < 16:
+            continue
+        count, = unpack("<I", lump, 0)
+        if count > 512 or 16 + count * 16 > len(lump):
+            continue
+        entries = []
+        for i in range(count):
+            class_id, start, pictures, pad = unpack("<4I", lump, 16 + i * 16)
+            if start and start < len(lump) and pictures < len(lump):
+                entries.append((class_id, start, pictures))
+        bounds = sorted({len(lump)} | {start for _, start, _ in entries}
+                        | {pictures for _, _, pictures in entries if pictures})
+        for class_id, start, pictures in entries:
+            if class_id in own or class_id in level.scene_classes:
+                continue
+            blob = lump[start:bounds[bounds.index(start) + 1]]
+            if not pictures:
+                level.scene_classes[class_id] = (blob, [255] * 16)
+                continue
+            keys = pif_textures(level, lump, pictures, place)
+            place += len(keys)
+            if not keys:
+                level.scene_classes[class_id] = (blob, [255] * 16)
+                continue
+            level.scene_classes[class_id] = (blob, keys + [keys[-1]] * (16 - len(keys)))
+
+
+
+def pif_textures(level: Level, lump: bytes, pictures: int, place: int) -> list[int]:
+    """A picture table at PICTURES (a count, then each PSMT8 PIF's offset from there) into the
+    level's moby textures from PLACE on: their places, none where the table does not read."""
+    if pictures < 0 or pictures + 4 > len(lump):
+        return []
+    count, = unpack("<i", lump, pictures)
+    if not 0 < count <= 16 or pictures + 4 + count * 4 > len(lump):
+        return []
+    keys = []
+    for offset in unpack(f"<{count}i", lump, pictures + 4):
+        pif = pictures + offset
+        if pif + PIF_PIXELS > len(lump):
+            break
+        width, height, fmt = unpack("<3i", lump, pif + PIF_SIZE)
+        if lump[pif:pif + 4] != b"2FIP" or fmt != 0x13:
+            break
+        level.textures[("moby", place)] = Texture(width, height, span(lump, pif + PIF_PIXELS, width * height),
+                                                  span(lump, pif + PIF_CLUT, 1024))
+        keys.append(place)
+        place += 1
+    return keys
+
+
+def armor_class(level: Level, armor: tuple[bytes, bytes] | None) -> None:
+    """Deadlocked's player (ARMOR_CLASS) is in the level's class table without a mesh: the game
+    loads armour 0 (wads.WadDisc.armor) and points his class at it. Its mesh is a moby class,
+    stored whole, and its pictures a table as a mission class's."""
+    if armor is None:
+        return
+    mesh, pictures = armor
+    keys = pif_textures(level, pictures, 0, ARMOR_TEXTURES)
+    if not keys:
+        level.problems.append(f"armour class {ARMOR_CLASS}: pictures not read")
+        keys = [255]
+    level.scene_classes[ARMOR_CLASS] = (mesh, keys + [keys[-1]] * (16 - len(keys)))
 
 
 # The title world: the space flight behind the title and the main menu (the boot program's

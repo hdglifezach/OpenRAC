@@ -15,6 +15,7 @@ int func_0012D690(void);
 void func_00126E20(int cache);
 int func_0011EAD0(int callback);
 int func_00157C58(int count, int entries);
+void rac4_install_front_end(void);
 
 static void trace_boot(const char *step) {
     fprintf(stderr, "BOOT: %s\n", step);
@@ -47,9 +48,36 @@ int func_001275F0(void) {
     return 0;
 }
 
+/* A message handler's vtable (0x003AFFA4 in level 1) names func_0050E440's
+ * level copies, 8 bytes into the catalogue's func_0050E438 copies (one swc1
+ * falling through into it). The levels' catalogue starts no function there,
+ * so the gameplay camera's message went unanswered (up = -nan at tick 2650).
+ * The copies use no level data: each is the executable's function. */
+int func_0050E440(int a0, int a1);
+
+static const struct {
+    int overlay;
+    gaddr address;
+} k_0050E440_copies[] = {
+    {1, 0x00663098u},  {2, 0x00613088u},  {4, 0x00612F18u},  {5, 0x00639658u},
+    {6, 0x0060B688u},  {7, 0x005FE7A0u},  {8, 0x00615FF0u},  {10, 0x00620928u},
+    {11, 0x0060D9D0u}, {13, 0x00626F18u}, {14, 0x00620BE8u}, {15, 0x006311E8u},
+    {41, 0x005CABA8u},
+};
+
+static void register_level_entries(void) {
+    for (size_t i = 0; i < sizeof k_0050E440_copies / sizeof k_0050E440_copies[0]; i++) {
+        const openrac_fn_entry entry = {k_0050E440_copies[i].address,
+                                        (openrac_host_fn)func_0050E440, "func_0050E440"};
+        openrac_guest_register(k_0050E440_copies[i].overlay, &entry, 1);
+    }
+}
+
 int func_001574E8(void) {
     uint32_t argc;
 
+    register_level_entries();
+    rac4_install_front_end();
     trace_boot("func_0012D690");
     func_0012D690();
     trace_boot("func_00126E20");

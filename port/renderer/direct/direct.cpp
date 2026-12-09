@@ -3079,6 +3079,22 @@ void GifInterpreter::emit_sprite(const GsVertex& a, const GsVertex& b) {
         return;
     }
 
+    // A full-screen PSMCT32 additive glow/post-process pass whose source offscreen buffer is not
+    // a live offscreen target (e.g., Deadlocked's 0x3780 downsample pass when 3D runs natively
+    // in OpenGL or after a texture upload reuses its VRAM) would otherwise sample unrelated
+    // overlapping GS VRAM uploads.
+    if (attributes().tme && attributes().abe && context().tex0.psm == gs::kPsmct32
+        && context().alpha.a == 0 && context().alpha.b == 2 && context().alpha.d == 1
+        && (target == m_config.display_block || target == g_draw_buffer_block)
+        && context().tex0.tbp0 != m_config.display_block
+        && context().tex0.tbp0 != g_draw_buffer_block
+        && !m_textures.picture_at(context().tex0.tbp0)
+        && sampled_target(context().tex0.tbp0) == 0
+        && std::llabs(static_cast<std::int64_t>(b.y) - static_cast<std::int64_t>(a.y)) / 16
+               >= kFrameFillLines) {
+        return;
+    }
+
     // A sprite is a rectangle from two corners; depth, colour and fog come
     // from the second vertex. Texture coordinates go to S/Q, T/Q per corner
     // (a sprite has no perspective).

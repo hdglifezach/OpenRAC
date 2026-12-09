@@ -8,6 +8,7 @@
  * (common/lib/vu0_sine.h).
  */
 #include "game/common/lib/vu0_sine.h"
+#include "openrac/ee.h"
 
 /* The patch's constants (its LOI pairs), as numbers: pi/2 at 0xC78 (0x3FC90FDB), pi at 0xC88
  * (0x40490FDB), and c7, c9, c3, c5 at 0xCC0, 0xCC8, 0xCD0, 0xCE0 (0xB94FB21F, 0x362E9C14,
@@ -26,4 +27,36 @@ float func_00453928(float angle) {
 
 float func_00453940(float angle) {
     return openrac_vu0_sine(&program, angle);
+}
+
+/* Entry 0xC60 (hostgen.json asm.vu0_programs), which func_004F2728 starts with vcallms: its first
+ * pair copies vf15.x to vf15.y (ADDx.y vf15, vf00, vf15x, beside LOI pi/2), the next adds pi/2 to
+ * y (ADDi.y) and branches to the sine at 0xC88, which works on both: x the sine and y the cosine
+ * of the angle in vf15.x. */
+void rac4_vu0_sincos(void) {
+    const float angle = OPENRAC_VU0->vf[15][0];
+    OPENRAC_VU0->vf[15][0] = openrac_vu0_sine(&program, angle);
+    OPENRAC_VU0->vf[15][1] = openrac_vu0_cosine(&program, angle);
+}
+
+/* Entries 0xC78 (cosine) and 0xC88 (sine) started with vcallms on vf15.x (func_004DF468 and
+ * others): the result in vf15.x. 0xC78's first pair copies x to y as 0xC60's does, and the sine
+ * at 0xC88 works on both, so y is left the sine. */
+void rac4_vu0_cosine(void) {
+    const float angle = OPENRAC_VU0->vf[15][0];
+    OPENRAC_VU0->vf[15][0] = openrac_vu0_cosine(&program, angle);
+    OPENRAC_VU0->vf[15][1] = openrac_vu0_sine(&program, angle);
+}
+
+void rac4_vu0_sine(void) {
+    OPENRAC_VU0->vf[15][0] = openrac_vu0_sine(&program, OPENRAC_VU0->vf[15][0]);
+}
+
+/* The levels' copies (catalogue rows "main", level 0's place first). */
+float func_L00_005BCE00(float angle) {
+    return func_00453928(angle);
+}
+
+float func_L00_005BCE18(float angle) {
+    return func_00453940(angle);
 }

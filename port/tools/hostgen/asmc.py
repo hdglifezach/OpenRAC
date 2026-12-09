@@ -218,6 +218,12 @@ class Translator:
     # asm.wide_call_results in hostgen.json: a call through a folded copy's own target keeps a
     # 64-bit result its callee's declaration gives (indirect's wide_result), not its low half.
     wide_call_results = False
+    # asm.quad_functions in hostgen.json: functions that take 128-bit vectors in $a0-$a3 and return
+    # one in $v0 (Deadlocked's quaternion nlerp func_004FE228 and its level copy func_L00_00695770).
+    # A direct call hands on the arguments' upper halves (openrac_guest_hi_args) and the callee
+    # leaves its whole $v0 in openrac_guest_quad_result, which the caller takes back: cut to
+    # `int`, the camera's rotation lost two lanes and turned NaN when gameplay began.
+    quad_functions: frozenset = frozenset()
     # asm.float_parameters_on_calls in hostgen.json: a call through a code address hands on the
     # float parameters the function came in with as well as the float registers it writes, since
     # on the EE they are still in $f12-$f19 when it does not touch them (NTSC-U's
@@ -305,6 +311,7 @@ class Translator:
         self.f = f
         self.home, self.entry_addr = found
         self._fregs = None
+        self._paired_lui: dict[int, int] | None = None
         flows = self._flows
         if flows is not None and (self.home, self.entry_addr) in flows:
             kept = flows[(self.home, self.entry_addr)]
@@ -592,6 +599,125 @@ class Translator:
     MEMORY_OPS = {"lb", "lbu", "lh", "lhu", "lw", "lwu", "ld", "lwl", "lwr", "ldl", "ldr", "lq", "lwc1", "lqc2",
                   "sb", "sh", "sw", "sd", "swl", "swr", "sdl", "sdr", "sq", "swc1", "sqc2"}
 
+    def _cfg_nodes(self) -> dict:
+        """Control-flow graph over reachable instructions: node -> (instruction address or None, successors)."""
+        nodes: dict = {}
+        for a in self.reach:
+            if a in self.delay_only:
+                continue
+            ins = self.at(a)
+            if not is_control(ins):
+                nodes[a] = (a, [a + 4])
+                continue
+            op = ins.op
+            after: list = []
+            skip: list = []
+            calls = op in ("jalr", *COND_CALLS) or (op == "jal" and a not in self.inline_calls)
+            if op in ("jal", *COND_CALLS) and a in self.inline_calls:
+                after = [ins.target]
+            elif calls:
+                nodes[("call", a)] = (None, [a + 8])
+                after = [("call", a)] + ([a + 8] if op in COND_CALLS else [])
+                if op in COND_CALLS and ins.likely:
+                    after, skip = [("call", a)], [a + 8]
+            elif op == "jr":
+                after = list(self.jtables.get(a, []))
+            elif op == "j":
+                after = [] if self._is_other_entry(ins.target) else [ins.target]
+            elif op in COP0_BRANCHES:
+                after = [ins.target if op.startswith("bc0t") else a + 8]
+            else:
+                uncond = op in ("beq", "beql") and ins.rs == ins.rt
+                if ins.likely and not uncond:
+                    after, skip = [ins.target], [a + 8]
+                else:
+                    after = [ins.target] if uncond else [ins.target, a + 8]
+            nodes[("delay", a)] = (a + 4, after)
+            nodes[a] = (a, [("delay", a)] + skip)
+        return nodes
+
+    def _paired_lui_addresses(self) -> dict[int, int]:
+        """For overlay functions whose .s lacks %hi/%lo relocations: maps each bare `lui` address
+        that forms a relocated data address (through register moves and addiu/ori/memory offsets)
+        to the representative address to relocate via _data()."""
+        if self._paired_lui is not None:
+            return self._paired_lui
+        if self.mode != "host" or self.home < 0:
+            self._paired_lui = {}
+            return self._paired_lui
+        low, high = getattr(self.program, "relocate", None) or (0x0015F000, 0x00400000)
+        if not any((i := self.at(a)) is not None and i.op == "lui"
+                   and not (i.reloc and i.reloc[0] == "hi")
+                   and ((i.word & 0xFFFF) << 16) + 0x7FFF >= low
+                   and ((i.word & 0xFFFF) << 16) - 0x8000 < high
+                   for a in self.reach):
+            self._paired_lui = {}
+            return self._paired_lui
+        nodes = self._cfg_nodes()
+        caller_saved = {2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 24, 25, 31}
+        formed: dict[int, set[int]] = {}
+
+        def step(ins: asm.Insn, env: dict[int, tuple[int, int]]) -> dict[int, tuple[int, int]]:
+            op = ins.op
+            if op in ("addiu", "daddiu", "addi") and ins.rs in env and not ins.reloc:
+                lui_addr, hi_val = env[ins.rs]
+                formed.setdefault(lui_addr, set()).add((hi_val + ins.imm) & 0xFFFFFFFF)
+            elif op == "ori" and ins.rs in env:
+                lui_addr, hi_val = env[ins.rs]
+                formed.setdefault(lui_addr, set()).add(hi_val | (ins.imm & 0xFFFF))
+            elif op in self.MEMORY_OPS and ins.rs != 28 and ins.rs in env:
+                lui_addr, hi_val = env[ins.rs]
+                formed.setdefault(lui_addr, set()).add((hi_val + ins.imm) & 0xFFFFFFFF)
+            out = dict(env)
+            for r in rw(ins)[1]:
+                out.pop(r, None)
+            if op == "lui" and not (ins.reloc and ins.reloc[0] == "hi"):
+                hi_val = (ins.word & 0xFFFF) << 16
+                if hi_val + 0x7FFF >= low and hi_val - 0x8000 < high:
+                    out[ins.rt] = (ins.addr, hi_val)
+            elif op in ("addu", "daddu", "or") and ins.rd != 0:
+                if ins.rt == 0 and ins.rs in env:
+                    out[ins.rd] = env[ins.rs]
+                elif ins.rs == 0 and ins.rt in env:
+                    out[ins.rd] = env[ins.rt]
+            return out
+
+        def meet(a: dict | None, b: dict) -> dict:
+            if a is None:
+                return dict(b)
+            return {k: v for k, v in a.items() if k in b and b[k] == v}
+
+        state: dict = {self.entry_addr: {}}
+        todo = [self.entry_addr]
+        while todo:
+            n = todo.pop()
+            if n not in nodes:
+                continue
+            at, succ = nodes[n]
+            env = state[n]
+            if isinstance(n, tuple) and n[0] == "call":
+                out = {k: v for k, v in env.items() if k not in caller_saved}
+            elif at is not None:
+                out = step(self.at(at), env)
+                if self.at(at).op in ("jal", "jalr", *COND_CALLS):
+                    out.pop(31, None)
+            else:
+                out = env
+            for s2 in succ:
+                new = meet(state.get(s2), out)
+                if state.get(s2) != new:
+                    state[s2] = new
+                    todo.append(s2)
+
+        result: dict[int, int] = {}
+        for lui_addr, addrs in formed.items():
+            if addrs and all(low <= a < high for a in addrs):
+                addr = min(addrs)
+                if self._data(f"D_{addr:08X}", addr) != hexaddr(addr):
+                    result[lui_addr] = addr
+        self._paired_lui = result
+        return result
+
     def _spr_registers(self) -> dict:
         """Each load and store of the function that reaches a scratchpad DMA channel's registers, by
         its address: (channel, field or None, the word stored when the code makes it a constant, the
@@ -633,39 +759,7 @@ class Translator:
                 return dict(b)
             return {k: v for k, v in a.items() if k in b and b[k] == v}
 
-        nodes: dict = {}   # node -> (instruction address or None, successors)
-        for a in self.reach:
-            if a in self.delay_only:
-                continue
-            ins = self.at(a)
-            if not is_control(ins):
-                nodes[a] = (a, [a + 4])
-                continue
-            op = ins.op
-            after: list = []
-            skip: list = []
-            calls = op in ("jalr", *COND_CALLS) or (op == "jal" and a not in self.inline_calls)
-            if op in ("jal", *COND_CALLS) and a in self.inline_calls:
-                after = [ins.target]
-            elif calls:
-                nodes[("call", a)] = (None, [a + 8])
-                after = [("call", a)] + ([a + 8] if op in COND_CALLS else [])
-                if op in COND_CALLS and ins.likely:
-                    after, skip = [("call", a)], [a + 8]
-            elif op == "jr":
-                after = list(self.jtables.get(a, []))
-            elif op == "j":
-                after = [] if self._is_other_entry(ins.target) else [ins.target]
-            elif op in COP0_BRANCHES:
-                after = [ins.target if op.startswith("bc0t") else a + 8]
-            else:
-                uncond = op in ("beq", "beql") and ins.rs == ins.rt
-                if ins.likely and not uncond:
-                    after, skip = [ins.target], [a + 8]
-                else:
-                    after = [ins.target] if uncond else [ins.target, a + 8]
-            nodes[("delay", a)] = (a + 4, after)
-            nodes[a] = (a, [("delay", a)] + skip)
+        nodes = self._cfg_nodes()
         state: dict = {self.entry_addr: {}}
         todo = [self.entry_addr]
         while todo:
@@ -794,14 +888,19 @@ class Translator:
                 return []
         else:
             return []
-        if base is None or not 0 < base - self.entry_addr < 0x10000 or self._is_other_entry(base):
+        roots = (self.entry_addr, *(self.at(c).target for c in self.inline_calls))
+        if base is None or not any(0 < base - r < 0x10000 for r in roots) or self._is_other_entry(base):
             return []
         # The run goes on past a conditional branch forward inside it (Up Your Arsenal's
         # func_003D37D8 enters a chain of compares, each skipping its two instructions: 0x003D3A4C
         # into 0x003D3A54 + 24 a vector); its delay slot is no entry. It ends at a jump.
+        # Also accept multi-arm switches whose arms jump unconditionally forward to one shared join.
         targets = []
         slot = False
+        join = None
         for t in range(base, base + 4 * 256, 4):
+            if join is not None and t >= join:
+                break
             i = self.at(t)
             if i is None:
                 return []
@@ -809,9 +908,17 @@ class Translator:
                 targets.append(t)
             slot = False
             if is_control(i):
-                if not (_conditional(i) and t < i.target <= t + 4 * 64):
+                uncond = (i.op in ("beq", "beql") and i.rs == i.rt) or i.op == "j"
+                if _conditional(i) and t < i.target <= t + 4 * 64:
+                    slot = True
+                elif uncond and t < i.target <= base + 4 * 256 and (join is None or i.target == join):
+                    if join is None:
+                        if not any((u := self.at(x)) is not None and ((u.op in ("beq", "beql") and u.rs == u.rt) or u.op == "j") and u.target == i.target for x in range(t + 8, i.target, 4)):
+                            break
+                        join = i.target
+                    slot = True
+                else:
                     break
-                slot = True
         return targets
 
     def _flow(self):
@@ -1069,10 +1176,12 @@ class Translator:
     def microprogram(self, ins: asm.Insn) -> str | None:
         """The port's C for the VU0 microprogram a vcallms starts (hostgen.json asm.vu0_programs: the
         address in VU0's memory, as a string, to a function working on OPENRAC_VU0), or None."""
-        if ins.op != "vcallms":
-            return None
         programs = getattr(self.program, "vu0_programs", {})
-        return programs.get((ins.word >> 6 & 0x7FFF) * 8)
+        if ins.op == "vcallms":
+            return programs.get((ins.word >> 6 & 0x7FFF) * 8)
+        if ins.op == "vcallmsr" and ins.rd == 27:
+            return programs.get("vcallmsr")
+        return None
 
     def vf(self, n: int, c: int) -> str:
         if n == 0:
@@ -1280,6 +1389,15 @@ class Translator:
                 return lines + ["default: break;", "}", *self.leave()]
             if self._holds_return_address(ins.rs):
                 return delay + self.leave()
+            if self.returns and self._copies_return_address(ins.rs):
+                # A routine run in place that kept its $ra in a temporary and returns through it
+                # (Deadlocked's GIF image packer func_L00_005B4BF8: daddu $t8, $ra, $zero ... jr
+                # $t8 back to 0x005B4C70): to its call, as jr $ra.
+                # The register may hold something else elsewhere: a value that is none of the
+                # function's return sites still goes out as the jump it was.
+                lines = [f"{self._jt} = (openrac_u32){R(ins.rs)};", *delay, f"switch ({self._jt}) {{"]
+                lines += [f"case {hx(r)}: goto L_{r:08X};" for r in sorted(self.returns)]
+                return lines + ["default: break;", "}", *self.indirect(self._jt, a), *self.leave()]
             if a in self.jtables:
                 return [f"{self._jt} = (openrac_u32){R(ins.rs)};"] + delay + self.dispatch(self._jt, self.jtables[a])
             return [f"{self._jt} = (openrac_u32){R(ins.rs)};"] + delay + self.indirect(self._jt, a) + self.leave()
@@ -1300,6 +1418,11 @@ class Translator:
             return False
         first_call = min((a for a in self.reach if 31 in rw(self.at(a))[1]), default=None)
         return bool(writes) and (first_call is None or max(writes) < first_call)
+
+    def _copies_return_address(self, reg: int) -> bool:
+        """Whether some write of a register in the function is a move of $ra."""
+        return any(self.at(a).op in ("addu", "daddu", "or") and {self.at(a).rs, self.at(a).rt} == {31, 0}
+                   for a in self.reach if reg in rw(self.at(a))[1])
 
     @property
     def _jt(self) -> str:
@@ -1344,7 +1467,17 @@ class Translator:
                     places.setdefault(tuple(place), sym)
             p._callee_places = places
             p._callee_places_count = len(p.functions)
-        return places.get((self.home, target))
+        sym = places.get((self.home, target))
+        if sym is None:
+            # A jal to the nops that pad the end of the function before (a local label of its
+            # file, so no name): the function the catalogue starts after them. Deadlocked's func_L00_0058FCE0
+            # calls .L0058FCA0, two nops ahead of func_L00_0058FCA8; as a code address it was not
+            # relocated to the loaded level and called nothing ("no function of the port has").
+            for pad in (4, 8):
+                sym = places.get((self.home, target + pad))
+                if sym is not None:
+                    break
+        return sym
 
     def call(self, target: int, name: str | None, at: int | None = None) -> list[str]:
         sym = self._callee(target, name)
@@ -1424,6 +1557,14 @@ class Translator:
             # definition with fewer integer parameters. Keep the original
             # unprototyped call contract even in that case (extra EE args).
             callee = f"(({fn_type}){callee})"
+        if sym in self.quad_functions:
+            # A 128-bit argument and result (asm.quad_functions): the halves the call itself drops.
+            his = " ".join(f"openrac_guest_hi_args[{k}] = {self.H(r)};" for k, r in enumerate(ARG_REGS[:4]))
+            los = " ".join(f"openrac_guest_quad_args[{k}] = {self.R(r)};" for k, r in enumerate(ARG_REGS[:4]))
+            return ([f"{his} openrac_guest_hi_pending = 1;", f"{los} openrac_guest_quad_pending = 1;"]
+                    + self._invoke(f"{callee}({', '.join(args)})", ret)
+                    + ["openrac_guest_hi_pending = 0; openrac_guest_quad_pending = 0;",
+                       "r2 = openrac_guest_quad_result[0]; h2 = openrac_guest_quad_result[1];"])
         return self._invoke(f"{callee}({', '.join(args)})", ret)
 
     def _folded_wrapper_call(self, target: int, sym: str | None = None) -> str | None:
@@ -1830,6 +1971,12 @@ class Translator:
         return ["OPENRAC_ASM_LEAVE();", "OPENRAC_VU0_OUT();", self._return_text()]
 
     def _return_text(self) -> str:
+        if self.unit.fn.name in self.quad_functions:
+            # asm.quad_functions: the whole $v0, whatever the C result, for the direct caller.
+            return "openrac_guest_quad_result[0] = r2; openrac_guest_quad_result[1] = h2; " + self._result_text()
+        return self._result_text()
+
+    def _result_text(self) -> str:
         ret = canon(self.sig.ret, self.program.typedefs)
         if ret == "void":
             return "return;"
@@ -1905,6 +2052,11 @@ class Translator:
                 moved = self._symbol_address(ins)
                 if moved is not None:
                     return W(rt, S32(f"{hx(value)} + ({moved})"))
+            paired = self._paired_lui_addresses().get(ins.addr)
+            if paired is not None:
+                expr = self._data(f"D_{paired:08X}", paired)
+                if expr != hexaddr(paired):
+                    return W(rt, S32(f"{hx(value)} + ((openrac_u32)({expr}) - {hx(paired)})"))
             return W(rt, S32(hx(value)))
         if op == "slt":
             return W(rd, f"(openrac_s64){R(rs)} < (openrac_s64){R(rt)}")
@@ -2204,7 +2356,10 @@ class Translator:
             if n == 0:
                 return []
             if n < 16:
-                return [f"{V}vi[{n}] = (openrac_u32){self.R(ins.rt)} & 0xFFFFu;"]
+                lines = [f"{V}vi[{n}] = (openrac_u32){self.R(ins.rt)} & 0xFFFFu;"]
+                if n in (1, 2) and (sync := getattr(self.program, "vu0_programs", {}).get("vi_sync")):
+                    lines.append(f"{{ extern void {sync}(void); {sync}(); }}")
+                return lines
             if n in (20, 21, 22):
                 reg = {20: "r", 21: "i", 22: "q"}[n]
                 return [f"{V}{reg} = openrac_ee_f({self.R(ins.rt)});"]
@@ -2214,6 +2369,8 @@ class Translator:
                 return []  # MAC is read only
             if n == 18:
                 return [f"{V}clip = (openrac_u32){self.R(ins.rt)} & 0xFFFFFFu;"]
+            if n == 27 and (setter := getattr(self.program, "vu0_programs", {}).get("vi27")):
+                return [f"{{ extern void {setter}(openrac_u32); {setter}((openrac_u32){self.R(ins.rt)} & 0xFFFFu); }}"]
             if n in (27, 28, 31):
                 return []  # resets and microprogram starts: no microprograms run here
             raise AsmUnsupported(f"ctc2 to VU0 control register {n}")
@@ -2421,6 +2578,13 @@ class Translator:
                 ni += 1
             else:
                 raise AsmUnsupported(f"a parameter of type {c}")
+        if f.symbol in self.quad_functions:
+            # asm.quad_functions: a direct caller's whole 64-bit low halves of $a0-$a3, which the
+            # `int` parameters above sign-extended from their low words (a quaternion's y lane).
+            taken = [f"r{r} = openrac_guest_quad_args[{k}];" for k, r in enumerate(ARG_REGS[:4]) if r in gprs]
+            if taken:
+                setup.append(f"    if (openrac_guest_quad_pending) {{ {' '.join(taken)} }}")
+            setup.append("    openrac_guest_quad_pending = 0;")
         if stacked:
             # A whole number of quadwords: $sp stays aligned, as the quadword stores under it need
             # (func_L00_0032A258's three took it to 8 mod 16, a movaps fault on x86-64).
@@ -2779,6 +2943,7 @@ def run(program: Program, cfg: dict, source: Path, host_text: str = "", jobs: in
     tr.live_arguments = bool(a.get("live_arguments"))
     tr.cop0_count = bool(a.get("cop0_count"))
     tr.wide_call_results = bool(a.get("wide_call_results"))
+    tr.quad_functions = frozenset(a.get("quad_functions", []))
     tr.float_parameters_on_calls = bool(a.get("float_parameters_on_calls"))
     tr.stack_arguments = bool(a.get("stack_arguments"))
     tr.wide = parse_wide(a.get("wide"))

@@ -1,0 +1,152 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Which of Deadlocked's programs is loaded, and --level N from the front end.
+ *
+ * The boot loop (func_00157C58) calls the running program's entry (the front end's 0x00437EB0
+ * first), and when it returns func_001579A0 copies the next program in from the block at D_21DA24
+ * and returns its entry: a level's program is a whole game of its own (its .text at about
+ * 0x003C0000, ~3 MB) loaded over the front end's. The level number it loads is D_0021DE10. The port
+ * wraps func_001579A0 to say which overlay a code address means (hostgen.json "overlay_hook").
+ *
+ * The front end leaves for a level as func_0045CA60 (request_level_change) does: the next level in
+ * D_002212E0 and the exit word D_0021EDBC set, which the front end's loop (0x00437EB0) tests. */
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "openrac/game_host.h"
+#include "openrac/guest.h"
+#include "openrac/host_env.h"
+
+#define LEVELS 75
+#define CURRENT_LEVEL 0x0021DE10u
+#define NEXT_LEVEL 0x002212E0u
+#define FRONT_END_EXIT 0x0021EDBCu
+#define SEEN_PICTURES 0x00221F20u
+#define SEEN_PICTURES_BYTES 4
+
+static int loaded_overlay = OPENRAC_OVERLAY_EXE;
+
+static const char* const level_names[LEVELS] = {
+    [0] = "Multiplayer Menu",
+    [1] = "DreadZone Station",
+    [2] = "Catacrom IV",
+    [4] = "Sarathos",
+    [5] = "Kronos",
+    [6] = "Shaar",
+    [7] = "Orxon",
+    [8] = "Valix Belt",
+    [10] = "Torval",
+    [11] = "Stygia",
+    [13] = "Maraxus",
+    [14] = "Ghost Station",
+    [15] = "DreadZone Station Interior",
+    [41] = "Battledome",
+};
+
+static openrac_front_end front_end = {
+    .levels = LEVELS,
+    .level_names = level_names,
+    .level = CURRENT_LEVEL,
+};
+
+void rac4_install_front_end(void) {
+    openrac_game_front_end = &front_end;
+}
+
+/* The programs' range (hostgen.json "relocate"): what a level's program replaces, from .lit up to
+ * above the longest level's .text (level 0's ends at 0x0077E120). */
+#define PROGRAMS_LOW 0x0021E180u
+#define PROGRAMS_HIGH 0x00800000u
+#define PROGRAM_GP 0x0022597Fu /* $gp, main.elf's .reginfo, the same in every program */
+
+static int32_t word(gaddr at) {
+    int32_t v;
+    memcpy(&v, G(at), sizeof v);
+    return v;
+}
+
+static void set_word(gaddr at, int32_t v) {
+    memcpy(G(at), &v, sizeof v);
+}
+
+int func_001579A0__game(void);
+void func_004E5550(void);
+
+int func_001579A0(void) {
+    static int range_set;
+    if (!range_set) {
+        range_set = 1;
+        /* As rac3-pal: only $gp and the levels' range. The executable's own C is not relocated
+         * (its front end gives way to the levels' copies, which hostgen names apart: hostgen.json
+         * "place_kinds_as_levels"). A level function named after another level (func_L00_...) is
+         * paired with the loaded level's code from that level's program
+         * (<data>/decompiler_out/rac4/levels/NN/overlay.bin, program/levels.cpp). */
+        openrac_guest_set_relocation(0, 0, PROGRAM_GP, NULL, 0, 0);
+        openrac_guest_set_level_range(PROGRAMS_LOW, PROGRAMS_HIGH);
+    }
+    const int entry = func_001579A0__game();
+    const int level = word(CURRENT_LEVEL);
+    loaded_overlay = level >= 0 && level < LEVELS ? level : OPENRAC_OVERLAY_EXE;
+    fprintf(
+        stderr,
+        "[info] rac4: next program: level %d (next word %d), entry 0x%08x\n",
+        level,
+        word(NEXT_LEVEL),
+        (unsigned)entry
+    );
+    return entry;
+}
+
+/* hostgen.json: "overlay_hook": true. */
+int openrac_game_loaded_overlay(void) {
+    return loaded_overlay;
+}
+
+void openrac_game_restore_overlay(int overlay) {
+    loaded_overlay = overlay >= 0 && overlay < LEVELS ? overlay : OPENRAC_OVERLAY_EXE;
+}
+
+/* OPENRAC_RAC4_NEXT=FRAME:LEVEL, and --level N with OPENRAC_DIRECT (at the DIRECT_FRAME-th VIF1
+ * chain, once the main menu runs): the front end is sent to LEVEL. Called with each VIF1 chain
+ * sent (dma.c). */
+#define DIRECT_FRAME 1000
+
+void rac4_program_probe(void) {
+    static long frame = -1, level;
+    static long sent;
+    if (frame < 0) {
+        const char* v = openrac_env_string("OPENRAC_RAC4_NEXT");
+        char* end = NULL;
+        frame = v != NULL ? strtol(v, &end, 10) : 0;
+        level = end != NULL && *end == ':' ? strtol(end + 1, NULL, 10) : -1;
+        if (frame <= 0 && openrac_game_start_level >= 0
+            && openrac_env_string("OPENRAC_DIRECT") != NULL) {
+            frame = DIRECT_FRAME;
+            level = openrac_game_start_level;
+        }
+    }
+    if (frame <= 0 || level < 0 || loaded_overlay != OPENRAC_OVERLAY_EXE || ++sent != frame) {
+        return;
+    }
+    fprintf(
+        stderr,
+        "[info] rac4: the front end was sent to level %ld (current %d)\n",
+        level,
+        word(CURRENT_LEVEL)
+    );
+    if (level == 1) {
+        /* Level 1 as the main menu's New Game leaves for it (func_004D3618's first case):
+         * func_004E5550 sets 0x00171B2C, 0x001DFC48 and 0x0021DAD8 to 1 and calls
+         * request_level_change(1, 1, -1). Writing only the next level skipped those words. */
+        func_004E5550();
+    } else {
+        set_word(NEXT_LEVEL, (int32_t)level);
+        set_word(FRONT_END_EXIT, 1);
+    }
+    /* The loading screen's picks (func_004F4E88): a byte per picture shown (0x00221F20, as many
+     * as the word at 0x00220978 says, 4 for Dreadzone), never the one D_001DFC40.last names. Over
+     * the title they hold the attract loop's picks, and with every other byte set and the free one
+     * the last, its random pick never ends. A new game starts them clear. */
+    memset(G(SEEN_PICTURES), 0, SEEN_PICTURES_BYTES);
+}

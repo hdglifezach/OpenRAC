@@ -5,10 +5,219 @@
  */
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "openrac/guest.h"
 #include "openrac/game_lib.h"
 #include "openrac/sound_engine.h"
+
+#define RAC4_SND_SET_PLAYBACK_MODE 0xBu
+#define RAC4_SND_STOP_SOUND 0x15u      /* snd_StopSound(handle) */
+#define RAC4_SND_STILL_PLAYING 0x19u   /* snd_SoundIsStillPlaying_CB(handle) */
+#define RAC4_SND_STREAM_START 0x2Cu    /* snd_PlayVAGStreamByLoc, 8 words */
+#define RAC4_SND_STREAM_PAUSE 0x2Du    /* snd_PauseSound(handle) */
+#define RAC4_SND_STREAM_CONTINUE 0x2Eu /* snd_ContinueSound(handle) */
+#define RAC4_SND_STREAM_BUFFERED 0x4Fu /* snd_IsVAGStreamBuffered_CB(handle) */
+#define RAC4_SND_CUSTOM_USER_CMD 0x4Cu
+#define RAC4_SND_SET_GROUP_VOICE_RANGE 0x4Eu
+#define RAC4_SND_EFFECT_SETTINGS 0x60u
+#define RAC4_SND_VOICE_MODE 0x64u
+
+#define RAC4_ASTRM_HANDLER_ID 0xBFE87362u
+#define RAC4_CALLBACK_CAPACITY 256u
+
+typedef struct Rac4PendingCallback {
+    gaddr callback;
+    int reply;
+    long long userdata;
+} Rac4PendingCallback;
+
+static Rac4PendingCallback rac4_callbacks[RAC4_CALLBACK_CAPACITY];
+static unsigned int rac4_callback_count;
+
+static void rac4_warn_once_key(uint32_t key, const char *fmt, unsigned int val) {
+    static uint32_t warned[64];
+    static unsigned int warned_count;
+    for (unsigned int i = 0; i < warned_count; ++i) {
+        if (warned[i] == key) {
+            return;
+        }
+    }
+    if (warned_count < (sizeof warned / sizeof warned[0])) {
+        warned[warned_count++] = key;
+    }
+    fprintf(stderr, fmt, val);
+}
+
+static void rac4_drain_callbacks(void) {
+    while (rac4_callback_count != 0) {
+        Rac4PendingCallback batch[RAC4_CALLBACK_CAPACITY];
+        const unsigned int count = rac4_callback_count;
+        memcpy(batch, rac4_callbacks, count * sizeof batch[0]);
+        rac4_callback_count = 0;
+        for (unsigned int i = 0; i < count; ++i) {
+            if (batch[i].callback != 0) {
+                GFN(void (*)(int, long long), batch[i].callback)(batch[i].reply, batch[i].userdata);
+            }
+        }
+    }
+}
+
+static void rac4_queue_callback(gaddr callback, int reply, long long userdata) {
+    if (callback == 0) {
+        return;
+    }
+    if (rac4_callback_count >= RAC4_CALLBACK_CAPACITY) {
+        rac4_drain_callbacks();
+    }
+    rac4_callbacks[rac4_callback_count++] = (Rac4PendingCallback){
+        .callback = callback,
+        .reply = reply,
+        .userdata = userdata,
+    };
+}
+
+/* Handles Insomniac's Astrm custom IOP plugin (handler ID 0xBFE87362) via 989snd cmd 0x4c. */
+static int rac4_handle_astrm(int bytes, const void *host_data, int is_sync, uint32_t *reply_out) {
+    uint32_t words[7];
+    if (bytes < (int)(sizeof words) || host_data == NULL) {
+        return 0;
+    }
+    memcpy(words, host_data, sizeof words);
+    if (words[0] != RAC4_ASTRM_HANDLER_ID) {
+        return 0;
+    }
+    const unsigned int subcmd = (unsigned int)words[1];
+    if (is_sync) {
+        if (subcmd == 5u || subcmd == 0xBu) { /* poll idle (0) or teardown */
+            *reply_out = 0;
+            return 1;
+        }
+        rac4_warn_once_key(0x4C0000u | (subcmd & 0xFFFFu),
+                           "[warning] RAC4 synchronous Astrm subcommand %#x is unsupported; rejected without IOP\n",
+                           subcmd);
+        return 0;
+    }
+    switch (subcmd) {
+        case 7u: /* stop/reset streams */
+        case 9u: /* per-frame dual-channel poll -> 0 (idle) */
+            *reply_out = 0;
+            return 1;
+        case 8u:   /* sync-waited transfer (func_004F2530): must answer callback to avoid *result == -1 hang */
+        case 0xCu: /* streamed bank slot request (func_00439B28): 0 resets slot state cleanly at flush */
+            rac4_warn_once_key(0x4C10000u | (subcmd & 0xFFFFu),
+                               "[warning] RAC4 Astrm subcommand %#x is stubbed without IOP; answering 0\n",
+                               subcmd);
+            *reply_out = 0;
+            return 1;
+        default:
+            rac4_warn_once_key(0x4C20000u | (subcmd & 0xFFFFu),
+                               "[warning] RAC4 Astrm subcommand %#x is unsupported; rejected without IOP\n",
+                               subcmd);
+            return 0;
+    }
+}
+
+/* The command's `i`th word. */
+static uint32_t rac4_word(const void *data, int i) {
+    uint32_t w;
+    memcpy(&w, (const char *)data + 4 * i, sizeof w);
+    return w;
+}
+
+static int rac4_dispatch_command(unsigned int command, int bytes, gaddr data, int is_sync, uint32_t *reply_out) {
+    if (bytes < 0 || bytes > 0xFFC || (bytes != 0 && data == 0)) {
+        return 0;
+    }
+    const void *host_data = data != 0 ? G(data) : NULL;
+    if (is_sync && command == 0u) { /* sound-system startup; host audio owns the device */
+        *reply_out = (uint32_t)openrac_lib_snd_StartSoundSystem();
+        return 1;
+    }
+    switch (command) {
+        case OPENRAC_SND_SET_MASTER_VOLUME:
+        case OPENRAC_SND_PLAY_VOL_PAN_PMPB:
+        case OPENRAC_SND_STOP_ALL_SOUNDS:
+        case OPENRAC_SND_SET_SOUND_PARAMS:
+        case OPENRAC_SND_SET_REVERB_EX:
+            *reply_out = openrac_sound_command(command, host_data, (uint32_t)bytes);
+            return 1;
+        case RAC4_SND_SET_PLAYBACK_MODE:
+        case RAC4_SND_EFFECT_SETTINGS:
+        case RAC4_SND_VOICE_MODE:
+            if (bytes < 4) {
+                return 0;
+            }
+            *reply_out = 0;
+            return 1;
+        case RAC4_SND_SET_GROUP_VOICE_RANGE:
+            if (bytes < 12) {
+                return 0;
+            }
+            *reply_out = 0;
+            return 1;
+        case RAC4_SND_STREAM_START: {
+            /* A voice line (func_005B77C0 -> 00158C60(0x2C), callback func_005B7C48): 989snd's
+             * snd_PlayVAGStreamByLoc(loc1, loc2, vol<<16 | off1, pan<<16 | off2, group, queue_on,
+             * sub_group, flags), the locations a mono VAG file's disc sectors (loc2 0 for dialogue).
+             * The callback takes the reply as the stream's handle; 0 is its "could not start" path,
+             * which frees the dialogue slot. The dialogue then polls 0x4F (buffered) and 0x19 (still
+             * playing) and holds the tutorial until 0x19 answers 0: the line's real length. */
+            if (is_sync || bytes < 0x20) {
+                return 0;
+            }
+            const uint32_t loc1 = rac4_word(host_data, 0);
+            const uint32_t loc2 = rac4_word(host_data, 1);
+            const int32_t volume = (int32_t)(rac4_word(host_data, 2) >> 16);
+            const int32_t group = (int32_t)rac4_word(host_data, 4);
+            const uint32_t queue_on = rac4_word(host_data, 5);
+            const uint32_t flags = rac4_word(host_data, 7);
+            *reply_out = loc1 != 0 ? openrac_stream_play_stereo(loc1, loc2, volume, group, queue_on, flags) : 0;
+            return 1;
+        }
+        case RAC4_SND_STREAM_BUFFERED:
+            if (bytes < 4) {
+                return 0;
+            }
+            *reply_out = (uint32_t)openrac_stream_buffered(rac4_word(host_data, 0));
+            return 1;
+        case RAC4_SND_STREAM_CONTINUE:
+        case RAC4_SND_STREAM_PAUSE:
+            if (bytes < 4) {
+                return 0;
+            }
+            openrac_stream_pause(rac4_word(host_data, 0), command == RAC4_SND_STREAM_PAUSE);
+            *reply_out = 0;
+            return 1;
+        case RAC4_SND_STILL_PLAYING: {
+            /* The handle while it plays, 0 once it ended (the dialogue frees its slot on 0). */
+            if (bytes < 4) {
+                return 0;
+            }
+            const uint32_t handle = rac4_word(host_data, 0);
+            const int live = handle & OPENRAC_STREAM_TAG ? openrac_stream_live(handle) : openrac_sound_playing(handle);
+            *reply_out = handle != 0 && live ? handle : 0;
+            return 1;
+        }
+        case RAC4_SND_STOP_SOUND: {
+            if (bytes < 4) {
+                return 0;
+            }
+            const uint32_t handle = rac4_word(host_data, 0);
+            if (handle & OPENRAC_STREAM_TAG) {
+                openrac_stream_stop(handle);
+            } else if (handle != 0) {
+                openrac_sound_stop(handle);
+            }
+            *reply_out = 0;
+            return 1;
+        }
+        case RAC4_SND_CUSTOM_USER_CMD:
+            return rac4_handle_astrm(bytes, host_data, is_sync, reply_out);
+        default:
+            return 0;
+    }
+}
 
 /* The retail snd_BankLoadFromEE copies the bank through an IOP RPC (function
  * 0x57) and waits for the IOP to return a handle. There is no IOP in the native
@@ -30,35 +239,45 @@ int func_00158400(int bank_arg) {
 int func_00158A30(int command_arg, int bytes, int data_arg) {
     const unsigned int command = (unsigned int)command_arg;
     const gaddr data = (gaddr)data_arg;
-    if (bytes < 0 || bytes > 0xFFC || (bytes != 0 && data == 0)) {
-        return 0;
+    uint32_t reply = 0;
+    if (rac4_dispatch_command(command, bytes, data, 1, &reply)) {
+        return (int)reply;
     }
-    if (command == 0) { /* sound-system startup; host audio owns the device */
-        return openrac_lib_snd_StartSoundSystem();
-    }
-    if (command == OPENRAC_SND_PLAY_VOL_PAN_PMPB || command == OPENRAC_SND_SET_SOUND_PARAMS) {
-        return (int)openrac_sound_command(command, G(data), (uint32_t)bytes);
-    }
-    fprintf(stderr, "[warning] RAC4 synchronous sound command %#x is unsupported; rejected without IOP\n", command);
+    rac4_warn_once_key(0x10000000u | (command & 0xFFFFu),
+                       "[warning] RAC4 synchronous sound command %#x is unsupported; rejected without IOP\n",
+                       command);
     return 0;
 }
 
-int func_00158C60(int command_arg, int bytes, int data_arg, int callback_arg) {
+int func_00158C60(int command_arg, int bytes, int data_arg, int callback_arg, long long callback_userdata) {
     const unsigned int command = (unsigned int)command_arg;
     const gaddr data = (gaddr)data_arg;
     const gaddr callback = (gaddr)callback_arg;
-    (void)callback;
-    if (bytes < 0 || bytes > 0xFFC || (bytes != 0 && data == 0)) {
-        return 0;
-    }
-    if (command == OPENRAC_SND_PLAY_VOL_PAN_PMPB || command == OPENRAC_SND_SET_SOUND_PARAMS) {
-        (void)openrac_sound_command(command, G(data), (uint32_t)bytes);
+    uint32_t reply = 0;
+    if (rac4_dispatch_command(command, bytes, data, 0, &reply)) {
+        rac4_queue_callback(callback, (int)reply, callback_userdata);
         return 1;
     }
-    static unsigned int last_reported = 0xFFFFFFFFu;
-    if (last_reported != command) {
-        fprintf(stderr, "[warning] RAC4 sound command %#x is unsupported; rejected without IOP\n", command);
-        last_reported = command;
-    }
+    rac4_warn_once_key(0x20000000u | (command & 0xFFFFu),
+                       "[warning] RAC4 sound command %#x is unsupported; rejected without IOP\n",
+                       command);
     return 0;
+}
+
+int func_00157F98(void) {
+    rac4_drain_callbacks();
+    return openrac_lib_snd_FlushSoundCommands();
+}
+
+/* The retail asynchronous bank load (bank, a1, callback, userdata): it keeps the callback at
+ * gp-0x7C87 and starts IOP RPC function 3 on the 989snd loader with no wait; the RPC's end hands
+ * the bank's handle to the callback. A level's load (func_004636C8 state 8, request type 1 at
+ * 0x00163A28) waits for that callback (0x00163960) to write the handle over -1 at 0x001D229C,
+ * and the loading screen stays up until it does. Load the bank natively, as func_00158400 does,
+ * and give the callback its handle at the next command flush. */
+int func_001582A8(int bank, int unused, int callback_arg, long long userdata) {
+    (void)unused;
+    const int handle = func_00158400(bank);
+    rac4_queue_callback((gaddr)callback_arg, handle, userdata);
+    return 1;
 }

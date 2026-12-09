@@ -1,0 +1,12 @@
+# Places config/us/functions.tsv folded into one function by fingerprint although their code
+# targets another function or globals (program.py read_split_places).
+# function	variant	places
+# 8-byte jump thunks: in level 0 func_L00_00520F68 jumps to 0x004FAD28, while its places in levels
+# 01..41 jump to func_L00_005E1090 (level 0's func_L00_005E4298); meanwhile func_L00_005E4298's
+# places in levels 01..41 jump to va+0x24.
+func_L00_00520F68	func_L01_0058E0D8	01:0058E0D8,02:005407D8,04:00540B98,05:00565098,06:00538818,07:0052A0C0,08:00541A58,10:0054C818,11:00539778,13:00552E58,14:0054BB98,15:0055D578,41:004FE8A0
+func_L00_005E4298	func_L01_005BE8A0	01:005BE8A0,02:0056F418,04:0056F1A0,05:005951A8,06:005674F8,07:0055AA00,08:00571A60,10:0057C538,11:00569678,13:00582AE0,14:0057CB68,15:0058D1B0,41:00528370
+# Mis-folded functions whose level 01+ copies touch unrelated globals and poisoned level_pair_map
+# (0x00358FA0 -> 0x0026A518 wiped L01 moby class tables; 0x002764C0..0x0061BFB0 -> 0x0022FEA0..).
+func_L00_00687A30	func_L01_0052E4C8	01:0052E4C8
+func_L00_006F0C48	func_L01_00586400	01:00586400,02:00538B00,04:00538EC0,05:0055D3C0,06:00530B40,07:00522600,08:00539D80,10:00544B40,11:00531AA0,13:0054B180,14:00543EC0,15:005558A0,41:004F7060

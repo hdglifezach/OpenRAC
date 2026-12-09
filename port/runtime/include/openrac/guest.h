@@ -531,6 +531,13 @@ extern OPENRAC_GUEST_GLOBAL gaddr openrac_guest_last_entry;
  * its entry when the flag is set, then clears it. */
 extern OPENRAC_GUEST_GLOBAL uint64_t openrac_guest_hi_args[4];
 extern OPENRAC_GUEST_GLOBAL int openrac_guest_hi_pending;
+/* The whole 128-bit $v0 a function of hostgen.json's asm.quad_functions returned (low, high): its
+ * C result is the low word only, so its direct callers take the rest from here. */
+extern OPENRAC_GUEST_GLOBAL uint64_t openrac_guest_quad_result[2];
+/* The whole low halves of $a0-$a3 for a direct call of one of those functions, whose C parameters
+ * are `int`; the callee takes them at its entry when the flag is set, then clears it. */
+extern OPENRAC_GUEST_GLOBAL uint64_t openrac_guest_quad_args[4];
+extern OPENRAC_GUEST_GLOBAL int openrac_guest_quad_pending;
 /* The host function the last call through a code address went to. */
 extern OPENRAC_GUEST_GLOBAL openrac_host_fn openrac_guest_last_fn;
 

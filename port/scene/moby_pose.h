@@ -46,6 +46,12 @@ void set_moby_anim_fields(std::uint32_t first);
 void set_moby_layer_records(bool records);
 
 /**
+ * Offset in a moby record of its live joint-pose cache pointer (Deadlocked: 0x58, 0x40 bytes per
+ * joint paired with 3x4 inverse-bind skeleton matrices at class +0x14). 0 for keyframe evaluation.
+ */
+void set_moby_joint_cache(std::uint32_t offset);
+
+/**
  * Guest memory past RAM that a class may live in: the port's own region the imported moby classes
  * are kept in (GUEST_PORT_LOW, rac1/host/foreign_class.c), its bytes and its game address. Poses
  * read a class there as in RAM. None until it is set.

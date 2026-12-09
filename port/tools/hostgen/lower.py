@@ -2612,6 +2612,13 @@ class Unit:
             # static helper of a level file): that level's, looked up for the level loaded, as in
             # the level functions beside it; OPENRAC_DATA would take it for the executable's.
             addr = f"OPENRAC_LDATA({named_level}, {addr})"
+        elif (self._relocated(address) and self._in_a_level_file()
+              and self.fn is not None and not self.program.code_places(self.fn.code)
+              and (ul := UNIT_LEVEL.search(self.unit)) is not None):
+            # A static helper of a level file whose globals are named without a level prefix
+            # (Deadlocked's src/overlays/shared/L00_0069*.c: D_00223148 in static game_resolve):
+            # the file's level's datum, not the executable's.
+            addr = f"OPENRAC_LDATA({int(ul.group(1))}, {addr})"
         elif self._relocated(address) and (small := self._small_folded()) is not None and small[0] < 0:
             # A small executable function the catalogue folded with level functions of the same
             # instructions on other operands: the address the running copy forms itself (guest.h),
@@ -2836,7 +2843,7 @@ class Unit:
             return cached
         m = LEVEL_NAME.match(fn.code)
         level = None
-        if m and len({o for o, _ in self.program.code_places(fn.code)}) > 1:
+        if m and (int(m.group(1)) == 0 or len({o for o, _ in self.program.code_places(fn.code)}) > 1):
             level = int(m.group(1))
         fn.shared_level = level
         return level

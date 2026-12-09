@@ -110,6 +110,7 @@ _DEFINED = re.compile(
 def _init(state: dict) -> None:
     _STATE.update(state)
     program_module.set_name_prefix(state.get("prefix", ""))
+    program_module.LEVEL_UNIT_DIRS = tuple(state.get("level_unit_dirs", ("levels/",)))
 
 
 def _index_one(rel: str):
@@ -1564,6 +1565,8 @@ def configure_program(program: Program, args: argparse.Namespace, cfg: dict, sou
     """The places, the host's functions and the hostgen.json lists the lowering reads, set on the
     program. Returns the signatures the port's own versions give (symbol -> text).
     Raises ValueError for a hook point libraries.tsv spells wrongly."""
+    if cfg.get("level_unit_dirs"):
+        program_module.LEVEL_UNIT_DIRS = tuple(cfg["level_unit_dirs"])
     if cfg.get("places"):
         program.place_kinds_as_levels = tuple(cfg.get("place_kinds_as_levels", ()))
         read_places(source / cfg["places"], program)
@@ -1676,9 +1679,17 @@ def configure_program(program: Program, args: argparse.Namespace, cfg: dict, sou
                 program.derived_code[name] = int(value, 0)
     if cfg.get("level_twins"):
         read_level_twins(args.game.parent / cfg["level_twins"], program)
+    # asm.quad_functions as a table's path (tables/quad_functions.tsv): its first column, the names.
+    quads = cfg.get("asm", {}).get("quad_functions")
+    if isinstance(quads, str):
+        rows = (args.game.parent / quads).read_text(encoding="utf-8").splitlines()
+        cfg["asm"]["quad_functions"] = [r.split("\t")[0] for r in rows if r and not r.startswith("#")]
     short_names = cfg.get("level_short_names")
     program.level_short_names = re.compile(short_names) if short_names else None
-    program.vu0_programs = {int(k, 0): v for k, v in cfg.get("asm", {}).get("vu0_programs", {}).items()}
+    program.vu0_programs = {
+        k if k in ("vcallmsr", "vi27", "vi_sync") else int(k, 0): v
+        for k, v in cfg.get("asm", {}).get("vu0_programs", {}).items()
+    }
     # Locals that receive a "returns_64" call's result but which the original keeps in a stack slot across calls,
     # where its 32-bit store and load leave the low half sign-extended (hostgen.json "spilled_locals": function ->
     # local names): lower.py keeps them 32-bit.
@@ -2244,7 +2255,8 @@ def main(argv: list[str] | None = None, vu0_refused: frozenset[str] | None = Non
     headers = [(args.game.parent / cfg["headers"]).resolve()] if cfg.get("headers") else []
     flags = clangast.base_flags(headers + [Path(i) for i in cfg["includes"]] + [HERE / "include"], cfg["defines"])
     state = {"clang": clangast.clang_binary(), "root": root, "flags": flags, "out": out,
-             "names": cfg["names"], "groups": cfg["groups"], "prefix": cfg.get("prefix", "")}
+             "names": cfg["names"], "groups": cfg["groups"], "prefix": cfg.get("prefix", ""),
+             "level_unit_dirs": tuple(cfg.get("level_unit_dirs", ("levels/",)))}
 
     program = new_program(cfg, source)
     # The first translation writes every VU0 statement it can as C (vu0asm.py); those it cannot move

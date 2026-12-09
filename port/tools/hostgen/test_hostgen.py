@@ -2494,6 +2494,8 @@ class Places(unittest.TestCase):
             path.write_text("func_L01_004CDC38\tfunc_L01_00412708\t1\t004CDC38\t620\t00412708\t00000000\t80,113,130\n")
             read_call_copies(path, program)
         self.assertIsNone(call_copy(program, "func_L01_004CDC38", "func_0011A264"))
+        # A static inline helper (no places in the catalogue) is also not another level's call copy.
+        self.assertIsNone(call_copy(program, "func_L01_004CDC38", "resolve"))
 
     def test_an_executable_function_the_levels_carry_keeps_its_address(self):
         import re
@@ -5554,6 +5556,40 @@ class CopyCalls(unittest.TestCase):
         import copycalls
         code = (0x3C030022, 0x03E00008, 0x8C62144C, 0x8F82D4E8)  # lui v1; jr ra; lw v0,0x144C(v1); lw v0,-0x2B18(gp)
         self.assertEqual(copycalls.formed(code, 0x001AEFF0), {2: 0x0022144C, 3: 0x001AC4D8})
+
+    def test_bare_lui_with_move_and_offset_relocates_in_overlay(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "game"
+            (src / "src").mkdir(parents=True)
+            (src / "asm").mkdir(parents=True)
+            (src / "asm" / "func_L00_005C8F90.s").write_text(assembler.assemble("func_L00_005C8F90", 0x005C8F90, """
+                lui $3, 0x24
+                daddu $30, $3, $0
+                lui $9, 0x25
+                lw $2, 0x4D00($30)
+                jr $31
+                addu $2, $2, $9
+            """))
+            (src / "src" / "a.c").write_text(
+                'INCLUDE_ASM("asm", func_L00_005C8F90);\n'
+                "extern int func_L00_005C8F90(void);\n"
+                "int test_main(void) { return func_L00_005C8F90(); }\n")
+            (src / "functions.tsv").write_text(
+                "func_L00_005C8F90\tshared\t4\tfingerprint\t2\t00:005C8F90,01:00568000\n")
+            (root / "hostgen.json").write_text(json.dumps({
+                "sources": ["src"], "includes": [],
+                "asm": {"enabled": True, "dirs": ["asm"], "gp": "0x00180000"},
+                "places": "functions.tsv", "relocate": [0x0021E000, 0x004E0000],
+            }))
+            out = root / "gen"
+            self.assertEqual(hostgen.main(["--game", str(root / "hostgen.json"),
+                                           "--source", str(src), "--out", str(out),
+                                           "--jobs", "1", "--quiet"]), 0)
+            text = (out / "asm_0.c").read_text() if (out / "asm_0.c").exists() else "\n".join(
+                p.read_text() for p in sorted(out.glob("asm*.c")))
+        self.assertIn("OPENRAC_LDATA(0, 0x00244D00u)", text)
+        self.assertNotIn("OPENRAC_LDATA(0, 0x0025", text)
 
     def test_executable_copy_lines_up_with_the_level_copy(self):
         # func_002DC900's name is two words before the code its level 0 copy holds: its words are

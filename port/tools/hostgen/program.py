@@ -1026,10 +1026,14 @@ def vu0_moves(program: Program, refused: frozenset[str] | set[str] | None) -> di
     return moved
 
 
+# hostgen.json "level_unit_dirs": the folders of the levels' units (Deadlocked's src/overlays/).
+LEVEL_UNIT_DIRS: tuple[str, ...] = ("levels/",)
+
+
 def level_unit(unit: str | None) -> bool:
     """A unit of a level's program (src/levels/...), whose names of another program's functions mean
     the level's own copies (Program.kind_renames)."""
-    return bool(unit) and "levels/" in unit
+    return bool(unit) and any(d in unit for d in LEVEL_UNIT_DIRS)
 
 
 def derived_resolves(program: Program, name: str, unit: str | None = None) -> bool:
@@ -1502,7 +1506,7 @@ def _misnamed_call_copy(program: Program, caller: str, callee: str):
         return None
     levels = {o for o, _ in program.code_places(caller)}
     callee_places = program.code_places(callee)
-    if not levels or levels & {o for o, _ in callee_places}:
+    if not levels or not callee_places or levels & {o for o, _ in callee_places}:
         return None
     if any(o < 0 for o, _ in callee_places):
         # A function of the executable (memset, in func_L01_004CDC38's two calls) is no other
