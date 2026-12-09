@@ -403,6 +403,7 @@
       "func_L00_005C1D20": "float (int)",
       "func_L00_005BCEC8": "float (float, float)",
       "func_L00_005BCFE8": "float (float, float)",
+      "func_L00_006BF860": "float (int, int)",
       "func_L00_006CDE30": "float (int, int)",
       "func_0043A760": "float (int, float, float, float, float, float)",
       "func_00473FE8": "float (__int128, float, float, int, int)",
