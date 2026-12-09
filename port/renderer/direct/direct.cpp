@@ -3070,6 +3070,17 @@ void GifInterpreter::emit_sprite(const GsVertex& a, const GsVertex& b) {
     // draw buffer (frontend::upload_picture) is not the frame: its strips are drawn.
     const std::uint32_t target = context().frame.fbp * 32;
 
+    // A sprite reading the depth buffer as a texture into the draw buffer feeds a depth effect
+    // (Deadlocked's challenge-intro scenes put depth in the alpha in 8-pixel columns, then blend a
+    // copy of the frame by it). The world is drawn natively with its own depth, so the chip's depth
+    // buffer holds nothing of it: drawn, the columns laid red and grey stripes over the picture.
+    if (attributes().tme
+        && (context().tex0.psm == gs::kPsmz32 || context().tex0.psm == gs::kPsmz24
+            || context().tex0.psm == gs::kPsmz16 || context().tex0.psm == gs::kPsmz16s)
+        && (target == m_config.display_block || target == g_draw_buffer_block)) {
+        return;
+    }
+
     // A copy of the draw buffer to the display buffer, or onto itself, is the frame already.
     if (attributes().tme && context().tex0.tbp0 == g_draw_buffer_block
         && !m_textures.picture_at(context().tex0.tbp0)

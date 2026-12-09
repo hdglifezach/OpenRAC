@@ -204,3 +204,14 @@ int func_004F24A8(int a0) {
     default: return 0;
     }
 }
+
+/* func_L00_0061E448: a wrapper every level has, and the decomp's C is level 0's copy, which calls
+ * func_00497438(a0, a1, 0). Every other level's copy calls func_0047F8A0(a0, a1, 0) instead, which also
+ * reads $f12/$f13 (L01_00468F08 passes two floats). Level 0's C there wrote through a1 as a table
+ * index: the challenge-start crash in levels 5 and 7. */
+int func_L00_0061E448__game(int a0, int a1, float f12, float f13);
+int func_0047F8A0(gaddr a0, __int128 a1, int a2, float a3, float a4);
+int func_L00_0061E448(int a0, int a1, float f12, float f13) {
+    if (openrac_guest_overlay() <= 0) return func_L00_0061E448__game(a0, a1, f12, f13);
+    return func_0047F8A0((gaddr)a0, (__int128)a1, 0, f12, f13);
+}

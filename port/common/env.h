@@ -188,6 +188,7 @@ enum class Var : std::uint16_t {
     Rac3Next,
     Rac3Profile,
     Rac3StripTrace,
+    Rac4Challenge,
     Rac4Next,
     Reach,
     Record,

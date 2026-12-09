@@ -201,6 +201,7 @@
     "src/overlays/shared/L01_00569ED8.c",
     "src/overlays/shared/L01_0056B5B0.c",
     "src/overlays/shared/L01_0056B9D0.c",
+    "src/overlays/shared/L00_0061E448.c",
     "src/overlays/shared/L00_006CE468.c",
     "src/overlays/l00_multiplayer_menu/L00_005081E0.c",
     "src/overlays/shared/L01_00677E70.c"
@@ -395,6 +396,7 @@
       "func_0015EF00": "void (int)",
       "func_00512748": "int (int)",
       "func_L01_00584068": "int (int)",
+      "func_L00_0061E448": "int (int, int, float, float)",
       "func_L00_005C97D8": "int (int, int, int)",
       "func_004539F0": "float (float, float)",
       "func_00524B88": "float (int, int)",
