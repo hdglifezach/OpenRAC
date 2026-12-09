@@ -201,6 +201,7 @@
     "src/overlays/shared/L01_00569ED8.c",
     "src/overlays/shared/L01_0056B5B0.c",
     "src/overlays/shared/L01_0056B9D0.c",
+    "src/game/00488E80.c",
     "src/overlays/shared/L00_0061E448.c",
     "src/overlays/shared/L00_006CE468.c",
     "src/overlays/l00_multiplayer_menu/L00_005081E0.c",

@@ -269,15 +269,16 @@ int func_00157F98(void) {
     return openrac_lib_snd_FlushSoundCommands();
 }
 
-/* The retail asynchronous bank load (bank, a1, callback, userdata): it keeps the callback at
- * gp-0x7C87 and starts IOP RPC function 3 on the 989snd loader with no wait; the RPC's end hands
- * the bank's handle to the callback. A level's load (func_004636C8 state 8, request type 1 at
- * 0x00163A28) waits for that callback (0x00163960) to write the handle over -1 at 0x001D229C,
- * and the loading screen stays up until it does. Load the bank natively, as func_00158400 does,
- * and give the callback its handle at the next command flush. */
-int func_001582A8(int bank, int unused, int callback_arg, long long userdata) {
-    (void)unused;
-    const int handle = func_00158400(bank);
-    rac4_queue_callback((gaddr)callback_arg, handle, userdata);
+/* The retail asynchronous bank load: 989snd's snd_BankLoadByLoc_CB(sector, offset, callback, userdata),
+ * the bank read from the disc at that sector (func_00488E18 adds two TOC words: sector 0x12D847 for
+ * Dreadzone Station's effects) by IOP RPC function 3 with no wait; the RPC's end hands the bank's
+ * handle to the callback. A level's load (func_004636C8 state 8, request type 1 at 0x00163A28) waits
+ * for that callback (0x00163960) to write the handle over -1 at 0x001D229C, and the loading screen
+ * stays up until it does. Read as an EE address, the sector found no bank ("a bad header") and the
+ * levels had music and voices but no sound effects. Load it from the disc, and give the callback its
+ * handle at the next command flush. */
+int func_001582A8(int sector, int offset, int callback_arg, long long userdata) {
+    const uint32_t handle = openrac_sound_load_bank_from_disc((uint32_t)sector, (uint32_t)offset);
+    rac4_queue_callback((gaddr)callback_arg, (int)handle, userdata);
     return 1;
 }
