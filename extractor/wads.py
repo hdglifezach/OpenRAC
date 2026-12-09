@@ -141,11 +141,14 @@ RAC3_PAL = Version(game="rac3", key="pal", **util.disc_identity("rac3", "pal"), 
 # textures from the armour WAD (global lump 4, header copy at +0x9A8) and points his class at
 # it (seen in Dreadzone Station's memory: moby 0x01CFFCC0's class data at 0x01E7B000, where the
 # CD read of the WAD's sectors 1..100 landed).
+# Its loading screens' packs: (sector, sector count) pairs at 0x948 of the table of contents, from
+# the sector at 0x944 (as Up Your Arsenal's). Pack 1 is the flight to Dreadzone Station that plays
+# while a level loads (the CD read of its 447 sectors at 0x00C18000, seen at the New Game load).
 RAC4_NTSC = Version(game="rac4", key="ntsc", **util.disc_identity("rac4", "ntsc"), level_header=0xc68,
-                    scene_classes=12, armor_header=0x9a8)
+                    scene_classes=12, armor_header=0x9a8, loading_packs=0x948, loading_ship_pack=1)
 # Deadlocked's PAL disc (Ratchet: Gladiator): the same table of contents and level headers as NTSC-U's.
 RAC4_PAL = Version(game="rac4", key="pal", **util.disc_identity("rac4", "pal"), level_header=0xc68,
-                   scene_classes=12, armor_header=0x9a8)
+                   scene_classes=12, armor_header=0x9a8, loading_packs=0x948, loading_ship_pack=1)
 VERSIONS = (RAC2_NTSC, RAC2_PAL, RAC2_NTSC2, RAC3_NTSC, RAC3_PAL, RAC4_NTSC, RAC4_PAL)
 
 

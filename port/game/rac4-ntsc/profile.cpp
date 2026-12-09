@@ -25,6 +25,8 @@ namespace openrac::game::rac4 {
 namespace {
 
 // Level 0 addresses (verified from 00_multiplayer_menu.elf), relocated to the loaded level.
+extern "C" int rac4_loading_active(void);  // host/render.c
+
 constexpr std::uint32_t kL00CameraRows = 0x0022C9E0u;
 constexpr std::uint32_t kL00ViewContext = 0x0023C640u;
 constexpr std::uint32_t kL00MobyFirst = 0x00222454u;
@@ -35,6 +37,10 @@ constexpr std::uint32_t kL00LightBank = 0x00245080u;
 constexpr std::uint32_t kL00OcclusionMask = 0x0023FC80u;
 constexpr std::uint32_t kL00ClassData = 0x00248800u;
 constexpr std::uint32_t kL00ClassNumbers = 0x00249070u;
+// The boot program's copies of the camera rows and view context (its BuildViewMatrices against
+// level 0's): the loading screen's camera (host/render.c).
+constexpr std::uint32_t kBootCameraRows = 0x00229BE0u;
+constexpr std::uint32_t kBootViewContext = 0x00237240u;
 
 // BuildViewMatrices (L00:0x005ABAA8) and UpdateFog (L00:0x005ABEF8): same layout as RaC3.
 constexpr std::uint32_t kEyeBeforeRows = 0x20u;
@@ -307,6 +313,11 @@ public:
 
     bool level_is_menus(int number) const override { return number == 0; }
 
+    // The loading screen between levels draws the flight to Dreadzone Station: its planet and ship
+    // (classes 7683 and 10086) and sky are loading pack 1's, extracted as level 97
+    // (extractor/level.py load_wad_loading, wads.RAC4_NTSC.loading_packs).
+    int loading_world() const override { return 97; }
+
     bool frames_between_without_camera() const override { return true; }
 
     std::uint32_t draw_buffer_block() const override { return 0x1E80u; }
@@ -345,6 +356,11 @@ public:
 
 private:
     static Addresses addresses() {
+        // The loading screen's flight (host/render.c): the boot program's camera, its mobys drawn
+        // through its MobyProc (no level list to read).
+        if (rac4_loading_active() != 0) {
+            return {kBootCameraRows, kBootViewContext, 0, 0, kL00MobyCap};
+        }
         if (openrac_guest_overlay() < 0) {
             return {};
         }

@@ -50,8 +50,19 @@ static openrac_front_end front_end = {
     .level = CURRENT_LEVEL,
 };
 
+int rac4_loading_active(void);   /* host/render.c */
+void rac4_loading_install(void); /* host/render.c */
+
+/* The loading screen's flight to Dreadzone Station is drawn as a world of its own, the loading
+ * pack's (GameProfile::loading_world, level 97): world_to_draw's -2 while it shows. */
+static int loading_flight(void) {
+    return rac4_loading_active() ? 0 : -1;
+}
+
 void rac4_install_front_end(void) {
     openrac_game_front_end = &front_end;
+    openrac_game_flight = loading_flight;
+    rac4_loading_install();
 }
 
 /* The programs' range (hostgen.json "relocate"): what a level's program replaces, from .lit up to

@@ -80,14 +80,11 @@ int func_L00_00669BC8(int shell) {
 /* MobyProc's drawn flag (+0x31), matching Deadlocked's MobyProc (0x005E4618):
  * occlusion bytes are at +0x2E (mask) and +0x2F (group index), modeBits at +0x34,
  * alpha at +0x23, drawDist at +0x32, state at +0x20. */
-static void mark_drawn_mobys(gaddr first, int count) {
+static void mark_drawn_mobys_at(gaddr first, int count, gaddr cam_rows, gaddr view_ctx,
+                                gaddr max_dist_addr, gaddr groups_addr) {
     if (first == 0 || first >= 0x02000000u) {
         return;
     }
-    const gaddr cam_rows = L00(CAMERA_ROWS);
-    const gaddr view_ctx = L00(VIEW_CONTEXT);
-    const gaddr max_dist_addr = L00(MOBY_MAX_DISTANCE);
-    const gaddr groups_addr = L00(MOBY_GROUPS);
     if (cam_rows < 0x160u || cam_rows >= 0x02000000u || view_ctx == 0 || view_ctx >= 0x02000000u
         || max_dist_addr == 0 || max_dist_addr >= 0x02000000u
         || groups_addr == 0 || groups_addr + 0x80u > 0x02000000u) {
@@ -154,6 +151,11 @@ static void mark_drawn_mobys(gaddr first, int count) {
     }
 }
 
+static void mark_drawn_mobys(gaddr first, int count) {
+    mark_drawn_mobys_at(first, count, L00(CAMERA_ROWS), L00(VIEW_CONTEXT), L00(MOBY_MAX_DISTANCE),
+                        L00(MOBY_GROUPS));
+}
+
 /* MobyProc (L00:0x005E4618): returns unchanged job list end `a1` (stored by func_L00_005DEB48). */
 int func_L00_005E4618(int a0, int a1, int a2, int a3) {
     (void)a3;
@@ -209,4 +211,63 @@ void func_L00_00666DF0(void) {}
 
 int func_L00_005DE2A8(void) {
     return 0;
+}
+
+/* The loading screen between levels (the flight to Dreadzone Station after a New Game): the boot
+ * program's func_004F5C80 runs once a frame while it shows, and nowhere else (PCSX2: 60 calls a
+ * second over the flight, none in Boot Camp). Its mobys (the planet 7683 and the ship 10086 of
+ * loading pack 1, at 0x00962580 in retail) are drawn by the boot program's own MobyProc,
+ * func_00470BF0, with the boot program's globals: the level copy's camera rows 0x0022C9E0, view
+ * context 0x0023C640 and moby groups 0x0023FC80 are 0x00229BE0, 0x00237240 and 0x0023A880 there
+ * (its instructions against level 0's copy); the draw distance word is $gp's, the same. */
+#define BOOT_CAMERA_ROWS  0x00229BE0u
+#define BOOT_VIEW_CONTEXT 0x00237240u
+#define BOOT_MOBY_GROUPS  0x0023A880u
+
+int func_004F5C80__game(int a0);
+int func_00470BF0__game(int a0, int a1, int a2, int a3);
+
+static unsigned g_frame = 1;
+static unsigned g_loading_frame = 0;
+
+static void count_frames(unsigned frame) {
+    g_frame = frame + 1;
+}
+
+void rac4_loading_install(void) {
+    openrac_game_on_frame = count_frames;
+}
+
+/* Whether the loading screen showed this frame or the last. */
+int rac4_loading_active(void) {
+    return g_loading_frame != 0 && g_frame - g_loading_frame <= 1;
+}
+
+int func_004F5C80(int a0) {
+    g_loading_frame = g_frame;
+    return func_004F5C80__game(a0);
+}
+
+/* The boot program's MobyProc: over the loading screen, the mobys are the loading world's (level
+ * 97, extracted from the pack) and drawn natively, as the levels' copy draws theirs; elsewhere the
+ * game's own. */
+int func_00470BF0(int a0, int a1, int a2, int a3) {
+    if (!rac4_loading_active()) {
+        return func_00470BF0__game(a0, a1, a2, a3);
+    }
+    mark_drawn_mobys_at((gaddr)a0, a2, BOOT_CAMERA_ROWS, BOOT_VIEW_CONTEXT, MOBY_MAX_DISTANCE,
+                        BOOT_MOBY_GROUPS);
+    /* Its list ends at a moby whose state is -1 (a2 is -1: "to the end"); no level list holds it
+     * for openrac_frame_world_mobys, so the mobys go to the frame by their count. */
+    int count = a2;
+    if (count < 0 && a0 != 0 && (gaddr)a0 < 0x02000000u) {
+        count = 0;
+        while ((gaddr)a0 + 0x100u * (gaddr)(count + 1) <= 0x02000000u && count < 4096
+               && (int8_t)GREF(uint8_t, (gaddr)a0 + 0x100u * (gaddr)count + 0x20u) != -1) {
+            ++count;
+        }
+    }
+    openrac_game_draw(OPENRAC_DRAW_MOBYS);
+    openrac_frame_mobys((gaddr)a0, count);
+    return a1;
 }
