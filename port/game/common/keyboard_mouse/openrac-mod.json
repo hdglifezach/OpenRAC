@@ -20,6 +20,9 @@
       "ntsc",
       "pal",
       "ntsc2"
+    ],
+    "rac4": [
+      "ntsc"
     ]
   },
   "hooks": [

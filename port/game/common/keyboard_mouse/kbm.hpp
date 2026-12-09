@@ -323,6 +323,9 @@ struct MouseLook {
     float y = 0.0f;
     float tilt = 0.0f;  // the held elevation, -1 (up) .. 1 (down)
     float last_dx = 0.0f;
+    float older_dx = 0.0f;
+    float last_dy = 0.0f;
+    float older_dy = 0.0f;
 
     // One tick of the mouse's motion (dx right, dy down, in pixels) into x and y, as the stick.
     void step(float dx, float dy, bool first_person, const LookTuning& t) {
@@ -352,6 +355,23 @@ struct MouseLook {
         }
 
         y = tilt;
+    }
+
+    // Deadlocked reads the right stick as a rate on both axes. Average the last three ticks so
+    // mouse reports that land unevenly around a game tick keep a steady rate without dropping
+    // fractional motion between reports.
+    void step_rate(float dx, float dy, const LookTuning& t) {
+        const float sens = std::max(t.sensitivity, 0.0f);
+        const float sens_y = std::max(t.sensitivity_y, 0.0f);
+        const float ydir = t.invert_y ? -1.0f : 1.0f;
+        const float smooth_dx = (dx + last_dx + older_dx) / 3.0f;
+        const float smooth_dy = (dy + last_dy + older_dy) / 3.0f;
+        older_dx = last_dx;
+        last_dx = dx;
+        older_dy = last_dy;
+        last_dy = dy;
+        x = clamp1(smooth_dx * sens / kPixelsForFullTurn);
+        y = clamp1(smooth_dy * ydir * sens_y / kPixelsForFullTurn);
     }
 
     void reset() { *this = MouseLook{}; }

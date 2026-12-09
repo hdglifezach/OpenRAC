@@ -1,0 +1,249 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+//
+// Keyboard and mouse for Ratchet: Deadlocked (NTSC-U), built into the port (keyboard_mouse.h).
+// Uses the shared settings, binds, key-to-stick, mouse-to-right-stick, quick-select ring,
+// menu direction repeat, latch, and pad report merging from game/common/keyboard_mouse/
+// (core.hpp, kbm.hpp), with Deadlocked's Lock-Strafe button mapping and level-0 menu detection.
+
+#include "keyboard_mouse.h"
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <cstdlib>
+#include <string>
+
+#include "game/common/keyboard_mouse/core.hpp"
+#include "openrac/game_host.h"
+#include "openrac/keys.h"
+#include "openrac/mod.hpp"
+
+namespace {
+
+using kbm::Action;
+using kbm::Context;
+
+constexpr std::uint32_t kNoTick = 0xFFFFFFFFu;
+constexpr float kTicksPerSecond = 60.0f;
+
+openrac::Mod* s_mod = nullptr;
+kbm::Settings s_set;
+kbm::Virtual s_pad;
+kbm::KeyStick s_keys;
+kbm::MouseLook s_look;
+kbm::RingPointer s_ring;
+kbm::Latch s_latch;
+kbm::Pulser s_pulses;
+kbm::MenuDirections s_dirs;
+std::array<kbm::Repeat, 4> s_wasd_dirs{};
+bool s_ring_open = false;
+std::uint32_t s_tick = kNoTick;
+kbm::Capture s_capture;
+
+// Deadlocked defaults layered on top of the shared manifest defaults when the user has not
+// rebound QuickSelect: Q (and Right click) are Triangle - Quick Select and the game's "use"
+// (teleporters) - and Q no longer resets the camera; Aim (L1) stays unbound, since L1 was the
+// owner's jump on Right click. Left Shift walks when Strafe is not separately bound.
+void apply_rac4_defaults(kbm::Settings& s) {
+    auto& binds = s.binds.binds;
+    const auto idx = [](Action a) { return static_cast<std::size_t>(a); };
+    // The bind table's names (openrac/keys.h): "KeyQ", not "Q" (which reads as no key).
+    static const int kKeyQ = openrac_bind_from_name("KeyQ");
+    static const int kShiftLeft = openrac_bind_from_name("ShiftLeft");
+    static const int kAltLeft = openrac_bind_from_name("AltLeft");
+
+    if (binds[idx(Action::QuickSelect)][0] == OPENRAC_BIND_MOUSE_RIGHT
+        && binds[idx(Action::QuickSelect)][1] == 0) {
+        binds[idx(Action::QuickSelect)] = {kKeyQ, OPENRAC_BIND_MOUSE_RIGHT};
+        if (binds[idx(Action::CameraReset)][0] == kKeyQ) {
+            binds[idx(Action::CameraReset)] = {0, 0};
+        }
+    }
+    if (binds[idx(Action::Strafe)][0] == kShiftLeft
+        && binds[idx(Action::Walk)][0] == kAltLeft) {
+        binds[idx(Action::Walk)] = {kShiftLeft, kAltLeft};
+        binds[idx(Action::Strafe)] = {0, 0};
+    }
+}
+
+void read_settings(openrac::Mod& mod) {
+    s_set = kbm::read_settings(mod, kTicksPerSecond);
+    apply_rac4_defaults(s_set);
+}
+
+// Deadlocked's frontend (00_multiplayer_menu.elf) reports overlay <= 0 across title/menus;
+// treat <= 0 as Menu so Space/Enter confirm (Cross), Esc/Backspace go back (Triangle),
+// and arrows/WASD drive the d-pad. Level > 0 is gameplay.
+Context where_is_game() {
+    return openrac_guest_overlay() <= 0 ? Context::Menu : Context::Play;
+}
+
+// Whether any bind in `b` is held or pressed this tick (used for E = Circle interact in Play).
+bool any_key_active(const kbm::Binds& b, const openrac_input* in) {
+    if (in->overlay != 0) {
+        return false;
+    }
+    for (int code : b) {
+        if (code != 0 && !kbm::is_mouse(code)
+            && (openrac_bind_held(in, code) || openrac_bind_pressed(in, code))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Deadlocked Lock-Strafe button mapping in Play; delegates out-of-play contexts to kbm::buttons_for.
+std::uint16_t rac4_buttons_for(Context where, kbm::ActionSet held, const openrac_input* in) {
+    if (where != Context::Play) {
+        std::uint16_t menu = kbm::buttons_for(where, held, /*dialog_kind=*/1);
+        // Deadlocked's front end never reads as Title or Movie here, so nothing else would press
+        // Start there: Enter (and Space) also press it, for "Press Start" and to skip a movie.
+        if ((held & (kbm::bit(Action::MenuConfirm) | kbm::bit(Action::Jump))) != 0) {
+            menu = static_cast<std::uint16_t>(menu | kbm::kStart);
+        }
+        return menu;
+    }
+
+    const auto on = [&](Action a) { return (held & kbm::bit(a)) != 0; };
+    std::uint16_t b = 0;
+    const auto set = [&](bool when, std::uint16_t button) {
+        if (when) {
+            b = static_cast<std::uint16_t>(b | button);
+        }
+    };
+
+    set(on(Action::Jump), kbm::kCross);
+    // Triangle while Quick Select is held: the game's Quick Select, and "use" on a teleporter pad.
+    set(on(Action::QuickSelect), kbm::kTriangle);
+    set(on(Action::Fire), kbm::kR1);      // Lock-Strafe primary fire
+    set(on(Action::Aim), kbm::kL1);       // Lock-Strafe aim / ADS
+    set(on(Action::Wrench), kbm::kSquare);
+    set(on(Action::Crouch) || on(Action::Strafe), kbm::kL2);
+    set(on(Action::R2), kbm::kR2);
+    set(any_key_active(s_set.binds.of(Action::MenuCircle), in), kbm::kCircle);  // E = interact
+    set(on(Action::Map), kbm::kSelect);
+    set(on(Action::Pause), kbm::kStart);
+    return b;
+}
+
+void step(const openrac_input* in, const kbm::PadState& pad) {
+    const Context where = where_is_game();
+    static const bool kScriptedHidden = [] {
+        const char* h = std::getenv("OPENRAC_HIDDEN");
+        const char* k = std::getenv("OPENRAC_KEYS");
+        return h != nullptr && h[0] != '\0' && k != nullptr && k[0] != '\0';
+    }();
+    s_capture.update(*s_mod, s_set.capture, where == Context::Play && !kScriptedHidden, in);
+
+    kbm::TickInput t;
+    t.in = in;
+    t.where = where;
+    kbm::where_mouse_counts(t);
+    if (kScriptedHidden && where == Context::Play && in->overlay == 0) {
+        t.play = true;
+    }
+
+    const kbm::ActionSet raw_held = kbm::actions_held(s_set.binds, t);
+    const kbm::ActionSet held = s_latch.filter(where, raw_held);
+
+    s_pad = kbm::Virtual{};
+    s_pad.held = rac4_buttons_for(where, held, in);
+
+    if (where != Context::Play) {
+        s_ring_open = false;
+        s_ring.reset();
+        s_look.reset();
+        s_dirs.step(s_set.binds, t, held, /*wheel_steps=*/true, s_pulses, s_pad);
+        constexpr std::array<Action, 4> kMoveDirs = {
+            Action::MoveForward, Action::MoveBack, Action::MoveLeft, Action::MoveRight
+        };
+        constexpr std::array<std::uint16_t, 4> kPadDirs = {
+            kbm::kUp, kbm::kDown, kbm::kLeft, kbm::kRight
+        };
+        for (std::size_t i = 0; i < kMoveDirs.size(); ++i) {
+            if (s_wasd_dirs[i].step((held & kbm::bit(kMoveDirs[i])) != 0)) {
+                s_pad.held = static_cast<std::uint16_t>(s_pad.held | kPadDirs[i]);
+            }
+        }
+        kbm::left_stick(t, held, /*ring=*/false, s_set, s_ring, s_keys, s_pad);
+        return;
+    }
+
+    s_dirs.reset();
+    s_wasd_dirs = {};
+    s_pulses.clear();
+
+    const bool ring = (held & kbm::bit(Action::QuickSelect)) != 0;
+    if (ring && !s_ring_open) {
+        s_ring.reset();
+    }
+    s_ring_open = ring;
+
+    kbm::left_stick(t, held, ring, s_set, s_ring, s_keys, s_pad);
+
+    const bool aiming = (held & kbm::bit(Action::Aim)) != 0;
+    const kbm::GyroLook gyro = kbm::gyro_look(t, s_set, aiming);
+
+    if (!ring && (t.play || gyro.on) && !pad.look) {
+        // Deadlocked's positive pad right-stick X turns the camera right, so mouse X keeps that
+        // same sign. Gyro yaw already follows the pad convention.
+        const float dx = (t.play ? in->mouse_dx : 0.0f) + gyro.dx;
+        const float dy = (t.play ? in->mouse_dy : 0.0f) + gyro.dy;
+        // Deadlocked's Lock-Strafe right stick is rate-based. A three-tick filter softens sparse
+        // mouse events on both axes while returning smoothly to centre and never fighting a pad.
+        s_look.step_rate(dx, dy, s_set.look);
+        s_pad.right_x = s_look.x;
+        s_pad.right_y = s_look.y;
+    } else {
+        s_look.reset();
+    }
+}
+
+void on_pad(int port, std::uint8_t* report, int size) {
+    kbm::on_pad(*s_mod, port, report, size, s_tick, s_pad, step);
+}
+
+void load(openrac::Mod& mod) {
+    if (mod.game() != "rac4") {
+        throw openrac::Error("this is Deadlocked's keyboard and mouse");
+    }
+    if (!mod.has_input()) {
+        throw openrac::Error("needs OpenRAC with mod interface 1.3 (the keyboard and mouse)");
+    }
+    s_mod = &mod;
+    read_settings(mod);
+    s_pad = kbm::Virtual{};
+    s_keys = kbm::KeyStick{};
+    s_look.reset();
+    s_ring.reset();
+    s_latch = kbm::Latch{};
+    s_pulses.clear();
+    s_dirs.reset();
+    s_wasd_dirs = {};
+    s_ring_open = false;
+    s_tick = kNoTick;
+    s_capture.reset();
+
+    mod.take_input(OPENRAC_INPUT_KEYBOARD | OPENRAC_INPUT_MOUSE);
+    mod.on_settings([] { read_settings(*s_mod); });
+    mod.on_pad([](int port, std::uint8_t* report, int size) { on_pad(port, report, size); });
+    mod.info("keyboard and mouse on Ratchet: Deadlocked (" + std::string(mod.version()) + ")");
+}
+
+}  // namespace
+
+namespace openrac::keyboard_mouse {
+
+void query(openrac_mod_info* info) {
+    info->api_major = OPENRAC_MOD_API_MAJOR;
+    info->api_minor = OPENRAC_MOD_API_MINOR;
+    info->id = "keyboard-mouse";
+    info->version = "2.3.0";
+}
+
+int load(const openrac_api* api, openrac_mod* mod) {
+    return openrac::detail::load_built_in(api, mod, "keyboard-mouse", ::load);
+}
+
+}  // namespace openrac::keyboard_mouse

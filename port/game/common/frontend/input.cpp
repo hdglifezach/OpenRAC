@@ -173,7 +173,9 @@ void apply_mouse_capture() {
         return;
     }
     SDL_Window* w = g->window->sdl();
-    const bool focused = (SDL_GetWindowFlags(w) & SDL_WINDOW_INPUT_FOCUS) != 0;
+    const SDL_WindowFlags flags = SDL_GetWindowFlags(w);
+    const bool visible = !env::flag(env::Var::Hidden) && (flags & SDL_WINDOW_HIDDEN) == 0;
+    const bool focused = visible && (flags & SDL_WINDOW_INPUT_FOCUS) != 0;
     const bool keyboard_mouse = g->input.active_device() == platform::ActiveDevice::KeyboardMouse;
     publish_button_device(keyboard_mouse);
     // On a gamepad too, where a mouse is connected; never on a phone or tablet, whose touch screen
@@ -188,12 +190,25 @@ void apply_mouse_capture() {
         && (debug_overlay::camera_debug_capturing()
             || (g->capture_wanted && (keyboard_mouse || mouse_beside_pad)
                 && !debug_overlay::free_camera_enabled() && !debug_overlay::wants_cursor()));
-    if (SDL_GetWindowRelativeMouseMode(w) != capture) {
+    if (SDL_GetWindowRelativeMouseMode(w) != capture || SDL_GetWindowMouseGrab(w) != capture) {
         // Captured, the window keeps the cursor as well: no click lands on another window.
         SDL_SetWindowMouseGrab(w, capture);
         SDL_SetWindowRelativeMouseMode(w, capture);
         // The motion SDL reports as it warps or puts back the cursor is not the player's.
         g->input.device_switch().settle(SDL_GetTicksNS());
+    }
+    if (!visible) {
+        static std::uint64_t hidden_calls = 0;
+        if (hidden_calls % 60 == 0) {
+            log::info(
+                "mouse capture disabled: hidden run (tick={}, relative_mode={}, grab={}, focus={})",
+                hidden_calls,
+                SDL_GetWindowRelativeMouseMode(w) ? 1 : 0,
+                SDL_GetWindowMouseGrab(w) ? 1 : 0,
+                (flags & SDL_WINDOW_INPUT_FOCUS) != 0 ? 1 : 0
+            );
+        }
+        ++hidden_calls;
     }
     g->input.set_captured(capture);
     // The pointer where one of the overlay's windows uses it; over the game's own menus only for
@@ -205,7 +220,7 @@ void apply_mouse_capture() {
     const bool pointer = debug_overlay::wants_cursor()
                          || (keyboard_mouse && g->keyboard_taken && !capture && moved != 0
                              && SDL_GetTicksNS() - moved < kCursorIdleNs);
-    if (SDL_CursorVisible() != pointer) {
+    if (visible && SDL_CursorVisible() != pointer) {
         pointer ? SDL_ShowCursor() : SDL_HideCursor();
     }
 }
