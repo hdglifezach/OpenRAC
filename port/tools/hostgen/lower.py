@@ -2351,6 +2351,9 @@ class Unit:
                 # what the catalogue starts earlier): a code address, relocated as one, offset
                 # included, so a loaded level gives its own copy of the code.
                 return f"OPENRAC_CODE((gaddr)({hexaddr(code)}) {op} (gaddr)({self.rv(b)}) * {self.pointee_size(ta)})"
+            entry = self._function_plus_entry(a, b, ta) if pa and op == "+" else None
+            if entry is not None:
+                return entry
             if pa:
                 return f"((gaddr)({self.rv(a)}) {op} (gaddr)({self.rv(b)}) * {self.pointee_size(ta)})"
             if pb:
@@ -2874,6 +2877,36 @@ class Unit:
             return None
         places = self.program.code_places(sym)
         return places[0][1] if places and places[0][0] < 0 else None
+
+    def _function_plus_entry(self, a: dict, b: dict, ta: ctype.Type) -> str | None:
+        """`(char *)F + K`, where another function the catalogue knows starts K bytes after F: that
+        function's address, as the copy loaded forms it (code_address). The catalogue starts some
+        functions at a remnant a few bytes before them (`addiu $sp, $sp, 0x70; nop`), which the
+        matching C names and steps over: Deadlocked's player state table (func_L00_006088B8) stores
+        `(char *)func_L00_00609910 + 8`, the entry func_L00_00609918. The remnants' bytes repeat all
+        over the levels, so their folded places in a level are other remnants: F's place there plus K
+        was code of another function (38 of the table's 128 states in Boot Camp). None when K does
+        not land on a function's start."""
+        f = _strip_parens(a)
+        while f.get("kind") in ("ImplicitCastExpr", "CStyleCastExpr") and _inner(f):
+            f = _strip_parens(_inner(f)[0])
+        if not (f.get("kind") == "DeclRefExpr" and f["referencedDecl"].get("kind") == "FunctionDecl"):
+            return None
+        k = _constant(b)
+        byte_step = self.pointee_size(ta) in ("1", "(gaddr)sizeof(char)", "(gaddr)sizeof(unsigned char)",
+                                              "(gaddr)sizeof(signed char)", "(gaddr)sizeof(uint8_t)",
+                                              "(gaddr)sizeof(int8_t)")
+        if k is None or k <= 0 or not byte_step:
+            return None
+        # Only the name's own place (the first, the one the name says): F's folded places in other
+        # levels are other remnants, and K past one of them can be another function's start too.
+        by_place = getattr(self.program, "by_place", {})
+        places = self.program.code_places(self._callee_symbol(f))[:1]
+        for home, address in places:
+            entry = by_place.get((home, address + k))
+            if entry is not None and entry in self.program.functions:
+                return f"((gaddr)({self.code_address(entry)}))"
+        return None
 
     def _code_as_data(self, n: dict) -> int | None:
         """Of an array declared over a function's code (extern u8 x[] __asm__("func_..."), its

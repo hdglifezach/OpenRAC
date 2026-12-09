@@ -272,7 +272,11 @@ class Translator:
         return -1
 
     def find(self, f: Function) -> tuple[int, int] | None:
-        return self.index.find([f.symbol], self.program.code_places(f.symbol), own=f.asm)
+        return self.index.find(
+            [f.symbol],
+            self.program.code_places(f.symbol),
+            own=f.asm or f.symbol in self.program.places,
+        )
 
     # ---- One function ----
 
@@ -1449,6 +1453,11 @@ class Translator:
 
     def _callee(self, target: int, name: str | None) -> str | None:
         p = self.program
+        def _canon(sym: str | None) -> str | None:
+            if sym is None:
+                return None
+            c = p.canonical(sym)
+            return c if c in p.functions else sym
         if name and (name in p.functions or any(pt.match(name) for pt in p.code_names)):
             sym = p.canonical(name)
             if sym in p.functions:
@@ -1456,7 +1465,7 @@ class Translator:
         for place in ((self.home, target), (-1, target)):
             sym = getattr(p, "by_place", {}).get(place)
             if sym is not None:
-                return sym
+                return _canon(sym)
         # Every function's places, once a program: a level's code calls thousands of places no
         # name states (rac3-pal's levels), and asking each function for each call took hours.
         places = getattr(p, "_callee_places", None)
@@ -1477,7 +1486,7 @@ class Translator:
                 sym = places.get((self.home, target + pad))
                 if sym is not None:
                     break
-        return sym
+        return _canon(sym)
 
     def call(self, target: int, name: str | None, at: int | None = None) -> list[str]:
         sym = self._callee(target, name)
