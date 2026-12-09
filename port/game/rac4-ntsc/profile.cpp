@@ -41,6 +41,9 @@ constexpr std::uint32_t kL00ClassNumbers = 0x00249070u;
 // level 0's): the loading screen's camera (host/render.c).
 constexpr std::uint32_t kBootCameraRows = 0x00229BE0u;
 constexpr std::uint32_t kBootViewContext = 0x00237240u;
+// Its light bank (MobyProc func_00470BF0 0x00470D0C, against level 0's 0x005E4734): the loading
+// screen's mobys are lit from it.
+constexpr std::uint32_t kBootLightBank = 0x0023F480u;
 
 // BuildViewMatrices (L00:0x005ABAA8) and UpdateFog (L00:0x005ABEF8): same layout as RaC3.
 constexpr std::uint32_t kEyeBeforeRows = 0x20u;
@@ -341,6 +344,9 @@ public:
     bool shadow_slab_on_up_axis() const override { return true; }
 
     std::uint32_t light_bank() const override {
+        if (rac4_loading_active() != 0) {
+            return kBootLightBank;
+        }
         return openrac_guest_overlay() >= 0 ? openrac_relocate_level_data(0, kL00LightBank) : 0u;
     }
 
