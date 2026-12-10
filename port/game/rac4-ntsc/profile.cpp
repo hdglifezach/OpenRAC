@@ -339,6 +339,11 @@ public:
     // Boot Camp's target robots (class 0x2129) set 0x2000 and pulse their alpha byte 120..170.
     unsigned moby_hologram_mode() const override { return 0x2000; }
 
+    // The robots also set 0x4000 (0x7530 lit, 0x6573 parked). The hub arrival scene's Ratchet
+    // (class 8554, 0x2516) sets 0x2000 alone, counts its alpha byte up by 4 a tick and holds it
+    // at 0x7F, the same as on a PS2 (measured), and is drawn solid there.
+    unsigned moby_hologram_with() const override { return 0x4000; }
+
     std::uint32_t shadow_directions() const override {
         return openrac_guest_overlay() >= 0
                    ? openrac_relocate_level_data(0, kL00ShadowDirections)

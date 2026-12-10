@@ -2537,7 +2537,10 @@ TickMobys pose_mobys(
                 instance.lights = -1 - static_cast<int>(b[0x73]);
             }
             const unsigned hologram = g->render.profile->moby_hologram_mode();
-            if (hologram != 0 && (mode & hologram) != 0) {
+            const unsigned with = g->render.profile->moby_hologram_with();
+            if (hologram != 0 && (mode & hologram) != 0 && (mode & with) != with) {
+                // The hologram's pass without what makes it a hologram: drawn as it is.
+            } else if (hologram != 0 && (mode & hologram) != 0) {
                 // A hologram (GameProfile::moby_hologram_mode): added at half its alpha byte, so
                 // its pulse shows and the room shows through it.
                 instance.blend = 2;

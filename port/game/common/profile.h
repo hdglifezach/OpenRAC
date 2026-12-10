@@ -241,6 +241,11 @@ public:
     // MobyProc gives it a pass of its own, which the frontend draws added at half its alpha byte.
     virtual unsigned moby_hologram_mode() const { return 0; }
 
+    // Returns the mode bits (+0x34) that, with the hologram bit, make that pass a hologram; a
+    // moby with the hologram bit but not all of these is drawn as it is, whatever its alpha byte
+    // holds. 0: the hologram bit alone is a hologram.
+    virtual unsigned moby_hologram_with() const { return 0; }
+
     // Returns where a moby keeps its update function's address, its pvars' address and its
     // rotation (three floats). The debug overlay's moby inspector and the moby log read them.
     virtual std::uint32_t moby_update() const { return 0x74; }
