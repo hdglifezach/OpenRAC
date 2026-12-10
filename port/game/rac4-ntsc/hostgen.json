@@ -141,6 +141,7 @@
     "src/game/00548DD8.c",
     "src/game/0054AB78.c",
     "src/game/004AFC40.c",
+    "src/overlays/shared/L00_00663E90.c",
     "src/overlays/shared/L01_0048FF30.c",
     "src/overlays/shared/L01_004C8A38.c",
     "src/overlays/shared/L00_005D6FC8.c",
