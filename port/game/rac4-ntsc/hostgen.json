@@ -234,7 +234,8 @@
     "src/overlays/shared/L00_0061E448.c",
     "src/overlays/shared/L00_006CE468.c",
     "src/overlays/l00_multiplayer_menu/L00_005081E0.c",
-    "src/overlays/shared/L01_00677E70.c"
+    "src/overlays/shared/L01_00677E70.c",
+    "src/overlays/shared/L01_005D73D0.c"
   ],
   "includes": [
     "include",
@@ -448,6 +449,7 @@
       "func_L01_004FF3F0": "void (int)",
       "func_L00_006AE158": "void (int)",
       "func_L01_00643270": "void (void)",
+      "func_L01_005D73D0": "void (int, int)",
       "func_L00_006CDE30": "float (int, int)",
       "func_0043A760": "float (int, float, float, float, float, float)",
       "func_00473FE8": "float (__int128, float, float, int, int)",
