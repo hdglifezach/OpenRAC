@@ -138,7 +138,7 @@ class Format:
     # A class table entry's word +8 names the picture the game binds over all of the class's faces at
     # load (level.BOUND_SHIP, BOUND_CLANK): Up Your Arsenal's class loader (Veldin's func_L01_0042B4F8).
     bound_textures: bool = False
-    # Deadlocked binds its bot skin (level.BOT_TEXTURES) over a class whose entry word +8 is 1: its bots.
+    # Deadlocked binds a picture pack (level.BOUND_PACKS) over a class whose entry word +8 is 1, 2 or 3: its bots, turrets.
     bot_skins: bool = False
     compact_vertex_table: bool = False  # moby packets' vertex table header: 8 u16 (else 8 u32)
     swizzled_textures: bool = False     # 8-bit textures stored in the GS's PSMT8 order (Deadlocked)

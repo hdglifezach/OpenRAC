@@ -52,6 +52,13 @@ ARMOR_TEXTURES = 9000
 # The places of the pictures of Deadlocked's bot skin, which its bots (a class entry's word +8 = 1,
 # games.Format.bot_skins) wear (wads.WadDisc.bot_skin).
 BOT_TEXTURES = 9100
+# Deadlocked binds a picture pack of the armour WAD over a whole class at load, by the class entry's word +8
+# (a mission class's fourth word): 1 the bots' (9867), 2 the turrets' (10018, 10038 to 10040), 3 class 8284's.
+# The game puts each group's pictures in the GS at pages 0xA00, 0xC00 and 0xE00 (PSMT8H); the packs are
+# the armour header's pairs 0, 12 and 20, the same in the Battledome and in Catacrom (read from PCSX2's
+# memory in both). A group's pictures sit at BOUND_STRIDE places from BOT_TEXTURES on.
+BOUND_PACKS = {1: 0, 2: 12, 3: 20}
+BOUND_STRIDE = 4
 # What a moby class table entry's word +8 binds over all of the class's faces at load
 # (games.Format.bound_textures; Up Your Arsenal's class loader, Veldin's func_L01_0042B4F8): 1 his ship's
 # picture (the ship's parts 4308 to 4325 and hull 3412, as Going Commando's), 2 Clank's (601, 87).
@@ -345,14 +352,14 @@ def load_wad_level(source, entry: dict) -> Level:
     level.textures = textures(level, sections["gs_ram"])
     if version.hero_packs:
         hero_files(level, source)
+    if games.of(level).bot_skins:  # before the mission classes, which bind them
+        bot_skin(level, source)
     if version.scene_classes:
         scene_classes(level, source.scene_class_lumps(entry))
     if version.level_header == 0xc68:
         mission_classes(level, source.mission_class_lumps(entry))
     if version.armor_header and ARMOR_CLASS in {unpack("<i", e, 4)[0] for e in level.table(0x18, 32)}:
         armor_class(level, source.armor(0))
-    if games.of(level).bot_skins:
-        bot_skin(level, source.bot_skin(0))
     return level
 
 
@@ -437,17 +444,18 @@ def mission_classes(level: Level, lumps: list[bytes]) -> None:
             continue
         entries = []
         for i in range(count):
-            class_id, start, pictures, pad = unpack("<4I", lump, 16 + i * 16)
+            class_id, start, pictures, bound = unpack("<4I", lump, 16 + i * 16)
             if start and start < len(lump) and pictures < len(lump):
-                entries.append((class_id, start, pictures))
-        bounds = sorted({len(lump)} | {start for _, start, _ in entries}
-                        | {pictures for _, _, pictures in entries if pictures})
-        for class_id, start, pictures in entries:
+                entries.append((class_id, start, pictures, bound))
+        bounds = sorted({len(lump)} | {start for _, start, _, _ in entries}
+                        | {pictures for _, _, pictures, _ in entries if pictures})
+        for class_id, start, pictures, bound in entries:
             if class_id in own or class_id in level.scene_classes:
                 continue
             blob = lump[start:bounds[bounds.index(start) + 1]]
             if not pictures:
-                level.scene_classes[class_id] = (blob, [255] * 16)
+                # The fourth word binds a picture pack over a class without pictures of its own (BOUND_PACKS).
+                level.scene_classes[class_id] = (blob, bound_slots(level, bound) or [255] * 16)
                 continue
             keys = pif_textures(level, lump, pictures, place)
             place += len(keys)
@@ -497,12 +505,22 @@ def armor_class(level: Level, armor: tuple[bytes, bytes] | None) -> None:
     level.scene_classes[ARMOR_CLASS] = (mesh, keys + [keys[-1]] * (16 - len(keys)))
 
 
-def bot_skin(level: Level, pictures: bytes | None) -> None:
-    """Deadlocked's bots wear a skin the game binds over the whole class at load (moby_class.py):
-    its pictures, a table as an armour's, at BOT_TEXTURES on. Skin 0 is the dark navy and orange
-    one the story's bots wear."""
-    if pictures is not None and not pif_textures(level, pictures, 0, BOT_TEXTURES):
-        level.problems.append("bot skin: pictures not read")
+def bot_skin(level: Level, source) -> None:
+    """Deadlocked's bots, turrets and the like wear pictures the game binds over the whole class at
+    load (BOUND_PACKS): each group's pack, a table as an armour's, from BOT_TEXTURES on. Pack 0 is
+    the dark navy and orange skin the story's bots wear."""
+    for group, pack in BOUND_PACKS.items():
+        pictures = source.bot_skin(pack)
+        if pictures is not None and not pif_textures(level, pictures, 0, BOT_TEXTURES + (group - 1) * BOUND_STRIDE):
+            level.problems.append(f"bound pictures {group} (pack {pack}): not read")
+
+
+def bound_slots(level: Level, group: int) -> list[int] | None:
+    """The 16 texture slots a class bound to GROUP (its entry's word +8) gets: the group's pictures
+    in order, the last one on past them; None where the group has none (or no pack)."""
+    first = BOT_TEXTURES + (group - 1) * BOUND_STRIDE
+    keys = [first + i for i in range(BOUND_STRIDE) if group in BOUND_PACKS and ("moby", first + i) in level.textures]
+    return keys + [keys[-1]] * (16 - len(keys)) if keys else None
 
 
 def armor_team_palette(level: Level, mesh: bytes, key: int) -> None:

@@ -21,8 +21,8 @@ import struct
 
 from formats import wad, FormatError, Texture, span, unpack
 import games
-from level import (BOT_TEXTURES, BOUND_CLANK, BOUND_SHIP, CLANK_TEXTURE, HERO_TEXTURES, ITEM_TEXTURES, SHIP_TEXTURE,
-                   hero_look_texture)
+from level import (BOUND_CLANK, BOUND_SHIP, CLANK_TEXTURE, HERO_TEXTURES, ITEM_TEXTURES, SHIP_TEXTURE,
+                   bound_slots, hero_look_texture)
 from mesh import Mesh, spherical_normal as normal
 from moby_anim import Skeleton, class_sequences, ratchet_sequences, skeleton
 
@@ -497,10 +497,9 @@ def moby_classes(level) -> dict[int, MobyClass | None]:
                  # (func_00399810, Going Commando's tex_draw_batches).
                  else [SHIP_TEXTURE] * 16 if bound == BOUND_SHIP and painted
                  else [CLANK_TEXTURE] * 16 if bound == BOUND_CLANK and ("moby", CLANK_TEXTURE) in level.textures
-                 # Deadlocked binds its bot skin over a class whose word +8 is 1, its bots (9867): two
-                 # pictures, the packets' slots 0 and 1 (level.bot_skin).
-                 else [BOT_TEXTURES] + [BOT_TEXTURES + 1] * 15 if fmt.bot_skins and bound == 1
-                 and ("moby", BOT_TEXTURES + 1) in level.textures
+                 # Deadlocked binds a picture pack over a class whose word +8 is 1 (its bots, 9867), 2 (its
+                 # turrets) or 3: the packets' slots 0, 1 and 2 (level.bound_slots).
+                 else bound_slots(level, bound) if fmt.bot_skins and bound_slots(level, bound)
                  else entry[16:32])
         mesh_file = level.hero_mesh if hero else level.wrench_meshes[0] if wrench else None
         try:

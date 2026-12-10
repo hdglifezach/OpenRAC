@@ -301,11 +301,12 @@ class WadDisc:
         return self.disc.sectors(base + mesh, mesh_sectors), self.disc.sectors(base + textures, texture_sectors)
 
     def bot_skin(self, number: int = 0) -> bytes | None:
-        """Deadlocked's bot skin NUMBER: a picture table (two 128 x 128 pictures of the bots' body)
-        from the armour WAD's header copy, whose (sector, sector count) pairs follow its 20
-        armours, one per skin; None on a disc without one."""
+        """Deadlocked's picture pack NUMBER, 0 to 24 (0 to 16 are the bot skins: two 128 x 128 pictures
+        of the bots' body; 20 to 24 hold three): a picture table from the armour WAD's header copy,
+        whose (sector, sector count) pairs follow its 20 armours, one per pack; None on a disc
+        without one, or for an empty pack."""
         at = self.version.armor_header
-        if not at or unpack("<i", self.toc, at)[0] != 0x228 or not 0 <= number < 17:
+        if not at or unpack("<i", self.toc, at)[0] != 0x228 or not 0 <= number < 25:
             return None
         base, = unpack("<i", self.toc, at + 4)
         sector, sectors = unpack("<2i", self.toc, at + 8 + 20 * 16 + number * 8)
