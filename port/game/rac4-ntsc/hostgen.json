@@ -452,6 +452,7 @@
       "func_L01_005D73D0": "void (int, int)",
       "func_L00_006A58F8": "int (int, int, int, float)",
       "func_L00_006A6968": "int (int, int, int, float)",
+      "func_L00_006505E8": "int (int)",
       "func_L00_006CDE30": "float (int, int)",
       "func_0043A760": "float (int, float, float, float, float, float)",
       "func_00473FE8": "float (__int128, float, float, int, int)",
