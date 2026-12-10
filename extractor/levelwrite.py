@@ -16,6 +16,9 @@ from gltf import Gltf
 from level import Level
 from mesh import Mesh
 from moby_class import GREY, METAL_CHROME, METAL_GLASS, UNTEXTURED, MobyClass
+from formats import Texture
+
+CLEAR = Texture(8, 8, bytes(64), bytes(1024))  # every texel palette entry 0: alpha 0
 from sky import panorama
 from terrain import terrain
 
@@ -154,9 +157,16 @@ class LevelWriter:
             texture = GREY
         elif not self.fmt.lenient or image in self.level.textures:
             texture = self.level.texture(*image)
+        elif image in (METAL_CHROME, METAL_GLASS):
+            # A chrome or glass map the level does not hold (Deadlocked's, not traced yet): clear, so
+            # the shine pass adds nothing. Grey, it covered the whole shiny part of a moby (Clank's
+            # head and body, the arena's robots) in flat grey over its own texture. Noted.
+            texture = CLEAR
+            if f"texture {name}: not in the level, drawn clear" not in self.level.problems:
+                self.level.problems.append(f"texture {name}: not in the level, drawn clear")
         else:
-            # A later game's face whose texture the level does not hold (a chrome map Going
-            # Commando keeps elsewhere, for one): grey, as the game's untextured faces, and noted.
+            # A later game's face whose texture the level does not hold: grey, as the game's
+            # untextured faces, and noted.
             texture = GREY
             if f"texture {name}: not in the level, drawn grey" not in self.level.problems:
                 self.level.problems.append(f"texture {name}: not in the level, drawn grey")
