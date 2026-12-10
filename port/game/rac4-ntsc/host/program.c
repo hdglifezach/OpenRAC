@@ -205,6 +205,38 @@ int func_004F24A8(int a0) {
     }
 }
 
+/* TEMP (Kotor 2026-12-10, exit-pad black screen; a workaround until the real cause is found):
+ * func_L00_005B2E70 and every level's copy of it (level 1's 0x0054D3A0) is the screen-fade step
+ * (f12 = step): each player's fade (level 0's 0x00222190, level 1's 0x00222A50) goes up by the step
+ * and it answers 1 once every fade has reached step + 1.0. After the first arena the exit pad's
+ * controller (class 8355, state 14) calls it with 0.1 each frame and leaves state 14 on 1; retail
+ * does so the frame the fade reaches 1.0. In the port another writer pulls the fade back below 1.0
+ * within the frame and clamps it to exactly 1.0 after, so the step lands just short of 1.1 every
+ * frame, 8355 stays in state 14 and the screen stays black (work/testteam/kotor_exit_pad_claude2.md).
+ * Here every fade at 1.0 or above after the game's own step (1e-3 below for the round-to-zero
+ * sums) counts as done. OPENRAC_RAC4_FADE_STRICT=1 turns this off. */
+int func_L00_005B2E70__game(float a0);
+
+int func_L00_005B2E70(float a0) {
+    static int strict = -1;
+    if (strict < 0) {
+        strict = openrac_env_string("OPENRAC_RAC4_FADE_STRICT") != NULL;
+    }
+    const int done = func_L00_005B2E70__game(a0);
+    if (done || strict) {
+        return done;
+    }
+    const gaddr fade = openrac_relocate_level_data(0, 0x00222190u);
+    const gaddr players = (gaddr)word(0x0021DDA4u);
+    const int32_t count = players != 0 ? word(players) : 0;
+    int reached = count > 0;
+    for (int32_t i = 0; i < count && reached; i++) {
+        float f;
+        memcpy(&f, G(fade + 4u * (uint32_t)i), sizeof f);
+        reached = f >= 1.0f - 1e-3f;
+    }
+    return reached;
+}
 
 /* OPENRAC_RAC4_SKIP_WAVES (a debug workaround, owner 2026-12-09): the first arena after Boot Camp spawns
  * no enemies yet (its node spawn tick, func_L01_0056C878, never feeds the pools), so its wave manager waits

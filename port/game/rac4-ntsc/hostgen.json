@@ -377,6 +377,7 @@
       "func_L00_005A24A0": "int (int, int)",
       "func_0046DC80": "int (float)",
       "func_L00_005DF6B0": "int (float)",
+      "func_L00_005B2E70": "int (float)",
       "func_0046DEF8": "int (float, float)",
       "func_L00_005DF928": "int (float, float)",
       "func_00470870": "int (int)",
