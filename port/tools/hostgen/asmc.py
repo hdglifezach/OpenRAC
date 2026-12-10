@@ -68,6 +68,7 @@ STACK_ARGS = 4                    # doublewords at 0($sp) up that a call through
 INT_TYPES = set(ctype.INT_NAMES) | {"gaddr"}
 WIDE = {"long long", "unsigned long long", "long", "unsigned long", "long long int", "long int",
         "unsigned long long int", "unsigned long int"}
+QUAD = {"__int128", "unsigned __int128"}
 # Called with (step, done, total) while functions are found ("find") and translated
 # ("translate"), for tools/asm_part.py's progress.
 PROGRESS = None
@@ -2576,6 +2577,18 @@ class Translator:
                 if nf < len(FARG_REGS) and f"f{FARG_REGS[nf]}" in [f"f{n}" for n in fprs]:
                     setup.append(f"    f{FARG_REGS[nf]} = a{k};")
                 nf += 1
+            elif c in QUAD and ni < len(ARG_REGS):
+                # A whole 128-bit register (a vector by value, Deadlocked's func_L00_005F1208 taking
+                # the player's position): both halves. Cut to its low word, the position lost y, z
+                # and w, and the arena's spawn trigger volume never held the player (no enemies).
+                # A call through a code address hands the upper half in openrac_guest_hi_args
+                # (taken above) and only the low one in the parameter.
+                r = ARG_REGS[ni]
+                if r in gprs:
+                    setup.append(f"    r{r} = (openrac_u64)a{k};")
+                if r in highs:
+                    setup.append(f"    if (h{r} == 0) h{r} = (openrac_u64)((unsigned __int128)a{k} >> 64);")
+                ni += 1
             elif c in INT_TYPES or c in WIDE or c == "double":
                 value = (f"openrac_ee_dbits(a{k})" if c == "double" else
                          f"(openrac_u64)a{k}" if c in WIDE else S32(f"(openrac_s32)a{k}"))

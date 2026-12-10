@@ -3015,6 +3015,7 @@ func_L01_004674E0	a0,a1,a2,a3
 func_L01_004687B8	a0,a1,a2,a3
 func_L01_00468BB0	a0,a1,a2,a3
 func_L01_00468D48	a0,a1,a2,a3
+func_L01_00468F08	a1
 func_L01_00469420	a1,a2
 func_L01_00469678	a0,a1,a2,a3
 func_L01_00469A80	a0,a1,a2,a3

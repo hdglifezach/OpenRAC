@@ -204,7 +204,6 @@ func_L00_00666DF0	render	rac4ShrubGifs	host	DrawFrame shrub GIF texture packets 
 func_L00_005DE2A8	render	rac4MobyGifs	host	DrawFrame moby GIF texture packets (rac3 func_L01_0043AAC0): none to patch (host/render.c)	int (void)
 func_004E7E58	render	rac4DrawPicture	wrap	full-screen 32-bit RGBA picture upload into the draw buffer (host/picture.c)	int (int, int, int, int)
 func_L00_00679840	render	rac4DrawPictureLevel	wrap	the levels' copy of func_004E7E58 (host/picture.c)	int (int, int, int, int)
-func_L00_0061E448	shared	rac4ChallengeWrapper	wrap	the shared wrapper at 0x0061E448 calls func_00497438 in level 0 but func_0047F8A0 (with f12/f13) in every other level (host/program.c)	int (int, int, float, float)
 func_004F24A8	boot	rac4LoadingPlanet	wrap	a level number to the loading screen's planet through a jump table into split-off 8-byte cases (host/program.c)	int (int)
 func_004F5C80	render	rac4LoadingFrame	wrap	the loading screen's frame (boot program): notes that it showed, for the loading world (host/render.c)	int (int)
 func_00470BF0	render	rac4MobyProcBoot	wrap	the boot program's MobyProc: over the loading screen its mobys are drawn natively from level 97 (host/render.c)	int (int, int, int, int)
