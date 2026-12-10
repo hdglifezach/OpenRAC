@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <string>
@@ -27,6 +28,15 @@ using kbm::Context;
 constexpr std::uint32_t kNoTick = 0xFFFFFFFFu;
 constexpr float kTicksPerSecond = 60.0f;
 
+// The player's state word (the Battledome bolt crank's, measured: 55 while Ratchet holds the bolt
+// with his wrench, 22 when a hit knocks him off it). The bolt turns as the left stick goes round,
+// at most 0.062 rad a tick, and needs 3.5 turns in one hold.
+constexpr std::uint32_t kPlayerState = 0x2304D0u;
+constexpr std::int32_t kStateBoltCrank = 55;
+// How far the crank's stick goes round each tick while A or D is held: faster than the bolt's
+// own limit, so the bolt turns at full speed.
+constexpr float kCrankStep = 0.15f;
+
 openrac::Mod* s_mod = nullptr;
 kbm::Settings s_set;
 kbm::Virtual s_pad;
@@ -38,6 +48,7 @@ kbm::Pulser s_pulses;
 kbm::MenuDirections s_dirs;
 std::array<kbm::Repeat, 4> s_wasd_dirs{};
 bool s_ring_open = false;
+float s_crank_angle = 0.0f;
 std::uint32_t s_tick = kNoTick;
 kbm::Capture s_capture;
 
@@ -182,6 +193,16 @@ void step(const openrac_input* in, const kbm::PadState& pad) {
 
     kbm::left_stick(t, held, ring, s_set, s_ring, s_keys, s_pad);
 
+    // The bolt crank wants the left stick turned in circles, which keys cannot do: while Ratchet
+    // holds a bolt, A turns a full-tilt stick round one way and D the other.
+    const bool left = (held & kbm::bit(Action::MoveLeft)) != 0;
+    const bool right = (held & kbm::bit(Action::MoveRight)) != 0;
+    if (left != right && s_mod->memory().read<std::int32_t>(kPlayerState) == kStateBoltCrank) {
+        s_crank_angle += left ? kCrankStep : -kCrankStep;
+        s_pad.left_x = std::cos(s_crank_angle);
+        s_pad.left_y = std::sin(s_crank_angle);
+    }
+
     const bool aiming = (held & kbm::bit(Action::Aim)) != 0;
     const kbm::GyroLook gyro = kbm::gyro_look(t, s_set, aiming);
 
@@ -222,6 +243,7 @@ void load(openrac::Mod& mod) {
     s_dirs.reset();
     s_wasd_dirs = {};
     s_ring_open = false;
+    s_crank_angle = 0.0f;
     s_tick = kNoTick;
     s_capture.reset();
 
