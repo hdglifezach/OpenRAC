@@ -21,3 +21,7 @@ func_L00_0069C148	func_L01_00659100	01:00659100,02:006090F0,04:00608F80,05:0062F
 # copy (-> func_L01_00591BD8(object, state, -1)), folded by fingerprint; func_L01_004C49D0
 # passed a Moby* and crashed writing 0xA3AF8BA8 in func_L00_0062CAC8 (Thing 6).
 func_L00_0061E540	func_L13_003E1580	13:003E1580
+# The same fold in every other level: each place below is `jal` to func_00473A88's copy (01: 0x00591BD8) with
+# a2 = -1 (levels' overlay.bin, Test 3), not the text wrapper; func_L01_00444858 passes a Moby* and 1, so killing
+# a gun enemy in the first arena wrote 0xAD0DC568 in func_L00_0062CAC8 (owner's play-test, 2026-12-10).
+func_L00_0061E540	func_L01_00443F90	01:00443F90,02:003EB918,04:003F2A90,05:004732F8,06:00406DC0,07:003EC6E8,08:003E8920,10:003E7A08,11:003E90E8,14:003DFFC0,15:003E74C0,41:00490260
