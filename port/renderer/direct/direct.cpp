@@ -772,8 +772,10 @@ void GifInterpreter::image_data(std::span<const std::uint8_t> data) {
         // show the old target, blank.
         overwritten(m_upload.dbp, m_upload.dbw, m_upload.dpsm, m_upload.y, m_upload.height);
 
-        // A 32-bit upload into the draw buffer is drawn into the frame too.
-        if (m_upload.dpsm == gs::kPsmct32 && m_upload.dbp >= g_draw_buffer_block
+        // A 32-bit (or 24-bit: Deadlocked's pause menu puts its read-back frame back so every
+        // tick) upload into the draw buffer is drawn into the frame too.
+        if ((m_upload.dpsm == gs::kPsmct32 || m_upload.dpsm == gs::kPsmct24)
+            && m_upload.dbp >= g_draw_buffer_block
             && m_upload.dbp
                    < g_draw_buffer_block + kDrawBufferWidth * (g_draw_buffer_lines / 32) * 32) {
             draw_frame_upload(m_upload);
@@ -1186,7 +1188,7 @@ void GifInterpreter::draw_frame_upload(const ImageUpload& upload) {
 
         t.tbp0 = upload.dbp;
         t.tbw = std::max<std::uint32_t>(upload.dbw, 1);
-        t.psm = gs::kPsmct32;
+        t.psm = upload.dpsm;
         t.tw = static_cast<std::uint32_t>(
             std::bit_width(std::max<std::uint32_t>(upload.width, 1) - 1)
         );

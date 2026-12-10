@@ -188,7 +188,10 @@ bool store_image(
     int fx = 0;
     int fy = 0;
     const renderer::FrameBuffer* source = world_source();
-    if (source == nullptr || psm != 0 || !renderer::frame_pixel(base, width_units, x, y, fx, fy)) {
+    // PSMCT32, or PSMCT24 (three bytes a pixel): Deadlocked's pause menu reads its frame back
+    // once and uploads it to its draw buffer under its darkening every tick.
+    if (source == nullptr || (psm != 0 && psm != 1)
+        || !renderer::frame_pixel(base, width_units, x, y, fx, fy)) {
         return false;
     }
     // The last frame drawn, read once per frame however many strips the game reads: kept at full
@@ -224,15 +227,16 @@ bool store_image(
             log::info("frame read back at window frame {}, written to {}", g->index, *dump);
         }
     }
+    const std::size_t pixel = psm == 1 ? 3 : 4;
     for (int r = 0; r < height; ++r) {
         for (int c = 0; c < width; ++c) {
-            std::uint8_t* q = out.data() + (static_cast<std::size_t>(r) * width + c) * 4;
+            std::uint8_t* q = out.data() + (static_cast<std::size_t>(r) * width + c) * pixel;
             if (renderer::frame_pixel(base, width_units, x + c, y + r, fx, fy)) {
                 std::memcpy(
-                    q, chip.data() + (static_cast<std::size_t>(fy) * kChipWidth + fx) * 4, 4
+                    q, chip.data() + (static_cast<std::size_t>(fy) * kChipWidth + fx) * 4, pixel
                 );
             } else {
-                std::memset(q, 0, 4);
+                std::memset(q, 0, pixel);
             }
         }
     }

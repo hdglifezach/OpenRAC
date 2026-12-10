@@ -537,8 +537,10 @@ void openrac_game_store_image(const openrac_game_image* image) {
             return;
         }
 
-        const std::size_t bytes =
-            static_cast<std::size_t>(image->width) * static_cast<std::size_t>(image->height) * 4;
+        // PSMCT24 is three bytes a pixel, PSMCT32 four.
+        const std::size_t bytes = static_cast<std::size_t>(image->width)
+                                  * static_cast<std::size_t>(image->height)
+                                  * (image->psm == 1 ? 3 : 4);
         auto* out = static_cast<std::uint8_t*>(G(image->pixels));
 #ifdef OPENRAC_FRONTEND
         if (g_window
@@ -556,7 +558,7 @@ void openrac_game_store_image(const openrac_game_image* image) {
         }
 #endif
         // Nothing to answer with: black, as an empty frame buffer reads.
-        if (image->psm == 0) {
+        if (image->psm == 0 || image->psm == 1) {
             std::memset(out, 0, bytes);
         }
     });
