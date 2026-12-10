@@ -11,6 +11,8 @@
 #include "openrac/game_lib.h"
 #include "openrac/sound_engine.h"
 
+#define RAC4_SND_UNLOAD_BANK 0x6u      /* snd_UnloadBank(handle) */
+#define RAC4_SND_RESOLVE_BANKS 0x8u    /* no payload, after a bank change */
 #define RAC4_SND_SET_PLAYBACK_MODE 0xBu
 #define RAC4_SND_STOP_SOUND 0x15u      /* snd_StopSound(handle) */
 #define RAC4_SND_STILL_PLAYING 0x19u   /* snd_SoundIsStillPlaying_CB(handle) */
@@ -25,6 +27,19 @@
 
 #define RAC4_ASTRM_HANDLER_ID 0xBFE87362u
 #define RAC4_CALLBACK_CAPACITY 256u
+
+/* The weapons' bank: Astrm's stream archive (the sector the game hands the init, func_00439810) is the
+ * bank the retail IOP streams into slot 0 of the bank-slot table 0x001D2290 (func_004396F0 writes its
+ * handle there). The port loads it from the disc at the init and puts the handle in slot 0 whenever
+ * the level change has emptied it. */
+#define RAC4_BANK_SLOTS 0x001D2290u
+/* The archive starts with {u32 first bank offset, u32 0, {u16.. tag, u32 offset, u32 size}[...]}: one bank per
+ * weapon, keyed by the weapon's moby class (0x1094 = 4244 is the Dual Vipers, bank at 0x248, 0x3610 bytes). The
+ * game's request for a weapon's bank (Astrm subcommand 0xC) is not reached in the port yet, so the starting
+ * weapon's bank is the one put in slot 0. */
+#define RAC4_DUAL_VIPERS_BANK 0x248u
+static uint32_t rac4_astrm_sector;
+static uint32_t rac4_astrm_bank;
 
 typedef struct Rac4PendingCallback {
     gaddr callback;
@@ -89,6 +104,10 @@ static int rac4_handle_astrm(int bytes, const void *host_data, int is_sync, uint
     }
     const unsigned int subcmd = (unsigned int)words[1];
     if (is_sync) {
+        if (subcmd == 0xAu) { /* stream system init (func_00439810): 1 enables the stream manager (0x20B9C0 bit 0) */
+            *reply_out = 1;
+            return 1;
+        }
         if (subcmd == 5u || subcmd == 0xBu) { /* poll idle (0) or teardown */
             *reply_out = 0;
             return 1;
@@ -212,6 +231,41 @@ static int rac4_dispatch_command(unsigned int command, int bytes, gaddr data, in
             *reply_out = 0;
             return 1;
         }
+        case RAC4_SND_UNLOAD_BANK:
+            /* snd_UnloadBank(handle) (func_001585C8, with a callback): a level change unloads the
+             * front end's common bank (handle 1, the weapons' sounds) and loads it again into slot 0
+             * of 0x001D2290 once the unload has answered. Rejected, its callback never ran, the bank
+             * was never loaded again and the weapons fired without a sound. */
+            if (bytes < 4) {
+                return 0;
+            }
+            if (rac4_word(host_data, 0) != 0) {
+                openrac_sound_unload_bank(rac4_word(host_data, 0));
+            }
+            *reply_out = 0;
+            return 1;
+        case RAC4_SND_RESOLVE_BANKS: /* no payload (func_00158568), after a bank change */
+            *reply_out = 0;
+            return 1;
+        case 0x68u: { /* Astrm's synchronous command with a data block (func_00159948): handler, subcommand, size, data */
+            uint32_t head[3];
+            if (!is_sync || bytes < (int)sizeof head) {
+                return 0;
+            }
+            memcpy(head, host_data, sizeof head);
+            if (head[0] != RAC4_ASTRM_HANDLER_ID) {
+                return 0;
+            }
+            if (head[1] == 0xAu) { /* stream system init (func_00439810): 1 lets it enable the slot manager (0x20B9C0 bit 0) */
+                rac4_astrm_sector = rac4_word(host_data, 8);
+                if (rac4_astrm_sector != 0 && rac4_astrm_bank == 0) {
+                    rac4_astrm_bank = openrac_sound_load_bank_from_disc(rac4_astrm_sector, RAC4_DUAL_VIPERS_BANK);
+                }
+                *reply_out = 1;
+                return 1;
+            }
+            return 0;
+        }
         case RAC4_SND_CUSTOM_USER_CMD:
             return rac4_handle_astrm(bytes, host_data, is_sync, reply_out);
         default:
@@ -264,8 +318,48 @@ int func_00158C60(int command_arg, int bytes, int data_arg, int callback_arg, lo
     return 0;
 }
 
+/* What the stream bank's arrival does for its weapon (the levels' func_L00_0059A4F0, retail run once the IOP has
+ * streamed the bank in): every sound of the weapon's moby class plays from the stream slot (def+28 = 0) as the
+ * bank's own sound i (def+26 = i). The level load (func_L00_005D5CE0) first points every class's sounds at the
+ * level's effects bank (slot 3), so without this the Dual Vipers played the level bank's sound 3. The class is
+ * looked up as the game does: its id indexes a byte map (level data 0x00249350) into the class table (0x00248800). */
+#define RAC4_CLASS_MAP 0x00249350u
+#define RAC4_CLASS_TABLE 0x00248800u
+#define RAC4_DUAL_VIPERS_CLASS 0x1094u
+#define RAC4_DUAL_VIPERS_SOUNDS 6u
+
+static void rac4_point_weapon_sounds_at_slot0(void) {
+    const uint8_t index = *(const uint8_t *)G(openrac_relocate_level_data(0, RAC4_CLASS_MAP) + RAC4_DUAL_VIPERS_CLASS);
+    if (index == 0xFFu) {
+        return;
+    }
+    const gaddr pclass = rac4_word(G(openrac_relocate_level_data(0, RAC4_CLASS_TABLE)), index);
+    if (pclass == 0 || pclass >= 0x02000000u || *(const uint8_t *)G(pclass + 13u) != RAC4_DUAL_VIPERS_SOUNDS) {
+        return;
+    }
+    const gaddr table = rac4_word(G(pclass), 10); /* +0x28 */
+    if (table == 0 || table >= 0x02000000u || rac4_word(G(table), 7) == 0) { /* +28: already the stream slot */
+        return;
+    }
+    for (uint32_t i = 0; i < RAC4_DUAL_VIPERS_SOUNDS; i++) {
+        const uint32_t slot = 0;
+        const uint16_t sound = (uint16_t)i;
+        memcpy(G(table + i * 32u + 28u), &slot, sizeof slot);
+        memcpy(G(table + i * 32u + 26u), &sound, sizeof sound);
+    }
+}
+
 int func_00157F98(void) {
     rac4_drain_callbacks();
+    if (rac4_astrm_bank != 0) {
+        uint32_t *slot0 = (uint32_t *)G(RAC4_BANK_SLOTS);
+        if (*slot0 == 0) {
+            *slot0 = rac4_astrm_bank;
+        }
+        if (*slot0 == rac4_astrm_bank) {
+            rac4_point_weapon_sounds_at_slot0();
+        }
+    }
     return openrac_lib_snd_FlushSoundCommands();
 }
 
