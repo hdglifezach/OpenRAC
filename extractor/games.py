@@ -138,6 +138,8 @@ class Format:
     # A class table entry's word +8 names the picture the game binds over all of the class's faces at
     # load (level.BOUND_SHIP, BOUND_CLANK): Up Your Arsenal's class loader (Veldin's func_L01_0042B4F8).
     bound_textures: bool = False
+    # Deadlocked binds its bot skin (level.BOT_TEXTURES) over a class whose entry word +8 is 1: its bots.
+    bot_skins: bool = False
     compact_vertex_table: bool = False  # moby packets' vertex table header: 8 u16 (else 8 u32)
     swizzled_textures: bool = False     # 8-bit textures stored in the GS's PSMT8 order (Deadlocked)
     skeleton_3x4: bool = False          # moby bind matrices are 3x4 (Deadlocked), not 4x4
@@ -234,7 +236,7 @@ RAC3 = Format("rac3", "Ratchet & Clank: Up Your Arsenal", ties=0x34, shrubs=0x40
               world_lighting=True, moby_glow_tail=True, moby_lights=True, moby_bangles=True,
               bound_textures=True, level_names=LEVEL_NAMES["rac3"], **LATER)
 RAC4 = Format("rac4", "Ratchet: Deadlocked", ties=0x08, shrubs=0x14, mobys=0x30, moby=DL_MOBY,
-              tie_header=UYA_DL_TIE, ratchet_sequences=False, swizzled_textures=True, skeleton_3x4=True, maps_in_textures=True,
+              tie_header=UYA_DL_TIE, ratchet_sequences=False, swizzled_textures=True, skeleton_3x4=True, maps_in_textures=True, bot_skins=True,
               moby_animations=False, sky_short_shells=True, moby_lights=True, lights_in_art=True, tie_colours=0x20, world_lighting=True, moby_bangles=True,
               level_names=LEVEL_NAMES["rac4"], **LATER)
 FORMATS = {f.game: f for f in (RAC1, RAC2, RAC3, RAC4)}

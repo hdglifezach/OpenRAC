@@ -49,6 +49,9 @@ MISSION_TEXTURES = 4000
 # and the places of that armour's pictures.
 ARMOR_CLASS = 9207
 ARMOR_TEXTURES = 9000
+# The places of the pictures of Deadlocked's bot skin, which its bots (a class entry's word +8 = 1,
+# games.Format.bot_skins) wear (wads.WadDisc.bot_skin).
+BOT_TEXTURES = 9100
 # What a moby class table entry's word +8 binds over all of the class's faces at load
 # (games.Format.bound_textures; Up Your Arsenal's class loader, Veldin's func_L01_0042B4F8): 1 his ship's
 # picture (the ship's parts 4308 to 4325 and hull 3412, as Going Commando's), 2 Clank's (601, 87).
@@ -348,6 +351,8 @@ def load_wad_level(source, entry: dict) -> Level:
         mission_classes(level, source.mission_class_lumps(entry))
     if version.armor_header and ARMOR_CLASS in {unpack("<i", e, 4)[0] for e in level.table(0x18, 32)}:
         armor_class(level, source.armor(0))
+    if games.of(level).bot_skins:
+        bot_skin(level, source.bot_skin(0))
     return level
 
 
@@ -490,6 +495,14 @@ def armor_class(level: Level, armor: tuple[bytes, bytes] | None) -> None:
     for key in keys:
         armor_team_palette(level, mesh, key)
     level.scene_classes[ARMOR_CLASS] = (mesh, keys + [keys[-1]] * (16 - len(keys)))
+
+
+def bot_skin(level: Level, pictures: bytes | None) -> None:
+    """Deadlocked's bots wear a skin the game binds over the whole class at load (moby_class.py):
+    its pictures, a table as an armour's, at BOT_TEXTURES on. Skin 0 is the dark navy and orange
+    one the story's bots wear."""
+    if pictures is not None and not pif_textures(level, pictures, 0, BOT_TEXTURES):
+        level.problems.append("bot skin: pictures not read")
 
 
 def armor_team_palette(level: Level, mesh: bytes, key: int) -> None:

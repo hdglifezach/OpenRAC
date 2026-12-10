@@ -21,7 +21,7 @@ import struct
 
 from formats import wad, FormatError, Texture, span, unpack
 import games
-from level import (BOUND_CLANK, BOUND_SHIP, CLANK_TEXTURE, HERO_TEXTURES, ITEM_TEXTURES, SHIP_TEXTURE,
+from level import (BOT_TEXTURES, BOUND_CLANK, BOUND_SHIP, CLANK_TEXTURE, HERO_TEXTURES, ITEM_TEXTURES, SHIP_TEXTURE,
                    hero_look_texture)
 from mesh import Mesh, spherical_normal as normal
 from moby_anim import Skeleton, class_sequences, ratchet_sequences, skeleton
@@ -480,7 +480,7 @@ def moby_classes(level) -> dict[int, MobyClass | None]:
         # The hero pack's packets name its own textures, in order. The wrench's pack has one.
         painted = ("moby", SHIP_TEXTURE) in level.textures
         flight_ship = fmt.game == "rac2" and getattr(level, "flight_ship_textures", False)
-        bound = unpack("<i", entry, 8)[0] if fmt.bound_textures or flight_ship else 0
+        bound = unpack("<i", entry, 8)[0] if fmt.bound_textures or fmt.bot_skins or flight_ship else 0
         remap = ([HERO_TEXTURES + i for i in range(16)] if hero else [ITEM_TEXTURES] * 16 if wrench
                  else [SHIP_TEXTURE] * 16 if class_id == SHIP_CLASS and painted
                  # The transition loader (func_002EAB18, 0x002EAD70..0x002EADF4) binds every
@@ -497,6 +497,10 @@ def moby_classes(level) -> dict[int, MobyClass | None]:
                  # (func_00399810, Going Commando's tex_draw_batches).
                  else [SHIP_TEXTURE] * 16 if bound == BOUND_SHIP and painted
                  else [CLANK_TEXTURE] * 16 if bound == BOUND_CLANK and ("moby", CLANK_TEXTURE) in level.textures
+                 # Deadlocked binds its bot skin over a class whose word +8 is 1, its bots (9867): two
+                 # pictures, the packets' slots 0 and 1 (level.bot_skin).
+                 else [BOT_TEXTURES] + [BOT_TEXTURES + 1] * 15 if fmt.bot_skins and bound == 1
+                 and ("moby", BOT_TEXTURES + 1) in level.textures
                  else entry[16:32])
         mesh_file = level.hero_mesh if hero else level.wrench_meshes[0] if wrench else None
         try:

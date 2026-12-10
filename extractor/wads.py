@@ -300,6 +300,17 @@ class WadDisc:
             return None
         return self.disc.sectors(base + mesh, mesh_sectors), self.disc.sectors(base + textures, texture_sectors)
 
+    def bot_skin(self, number: int = 0) -> bytes | None:
+        """Deadlocked's bot skin NUMBER: a picture table (two 128 x 128 pictures of the bots' body)
+        from the armour WAD's header copy, whose (sector, sector count) pairs follow its 20
+        armours, one per skin; None on a disc without one."""
+        at = self.version.armor_header
+        if not at or unpack("<i", self.toc, at)[0] != 0x228 or not 0 <= number < 17:
+            return None
+        base, = unpack("<i", self.toc, at + 4)
+        sector, sectors = unpack("<2i", self.toc, at + 8 + 20 * 16 + number * 8)
+        return self.disc.sectors(base + sector, sectors) if sectors else None
+
     def item_banks(self) -> list[tuple[int, bytes, bytes]]:
         """(class, class WAD, texture WAD) of each item in the banks Ratchet's weapons and gadgets
         load from when he takes them out (func_00294988): ITEM_BANKS rows of (class, sector, sectors,
