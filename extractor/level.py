@@ -215,11 +215,13 @@ def textures(level: Level, gs: bytes) -> dict[tuple[str, int], Texture]:
             if palette * 256 not in clut32:
                 raise FormatError(f"{group} texture {i} uses an unknown palette")
             if group == "moby" and i in stashed:
+                # The stash holds its pictures in row order: Deadlocked's held weapons (the Dual
+                # Vipers' texture 13, the Magma Cannon's 28 and 29) came out scrambled unswizzled.
                 data = span(gs, stash + pixels, width * height)
             else:
                 data = span(level.core, base + pixels, width * height)
-            if fmt.swizzled_textures:
-                data = unswizzle(data, width)
+                if fmt.swizzled_textures:
+                    data = unswizzle(data, width)
             result[(group, i)] = Texture(width, height, data, span(gs, palette * 256, 1024))
     # Ratchet & Clank's shrub billboards: a shrub class entry's last 16 bytes are its billboard's
     # width, height, mip count and the GS RAM blocks (256 bytes each) of its CLUT and pixels, keyed
