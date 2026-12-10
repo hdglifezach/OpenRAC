@@ -310,6 +310,10 @@ public:
 
     bool sends_display_list() const override { return true; }
 
+    // The Control Level's TV draws the host into a 256 x 256 buffer whose picture a world quad
+    // then samples (as Going Commando's cockpit screen does).
+    bool own_mobys_into_narrow_buffers() const override { return true; }
+
     bool has_levels() const override { return true; }
 
     bool has_title_world() const override { return false; }
