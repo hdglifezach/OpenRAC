@@ -6,7 +6,7 @@ core index and core data the four games share (games.py), the gameplay file, and
 """
 
 from bisect import bisect_right
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import struct
 
 from disc import LEVEL_HEADER_SIZE, SECTOR, Disc
@@ -483,7 +483,23 @@ def armor_class(level: Level, armor: tuple[bytes, bytes] | None) -> None:
     if not keys:
         level.problems.append(f"armour class {ARMOR_CLASS}: pictures not read")
         keys = [255]
+    for key in keys:
+        armor_team_palette(level, mesh, key)
     level.scene_classes[ARMOR_CLASS] = (mesh, keys + [keys[-1]] * (16 - len(keys)))
+
+
+def armor_team_palette(level: Level, mesh: bytes, key: int) -> None:
+    """The armour's mesh ends with two palettes per picture: the picture's own (blue team 0's) and
+    then red team 1's. The story puts him on team 1 (word 0x0036BE74), and the game hands the GS
+    the second (seen in Boot Camp's memory: armour 0's at 0x01EABC70, its own at 0x01EAB870), so
+    his armour is red. Swap it in where the picture's palette is found with one after it."""
+    texture = level.textures.get(("moby", key))
+    if texture is None:
+        return
+    at = mesh.find(texture.palette)
+    if at < 0 or at % 16 or at + 2048 > len(mesh):
+        return
+    level.textures[("moby", key)] = replace(texture, palette=mesh[at + 1024:at + 2048])
 
 
 # The title world: the space flight behind the title and the main menu (the boot program's
