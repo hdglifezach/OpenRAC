@@ -234,7 +234,7 @@ RAC3 = Format("rac3", "Ratchet & Clank: Up Your Arsenal", ties=0x34, shrubs=0x40
               world_lighting=True, moby_glow_tail=True, moby_lights=True, moby_bangles=True,
               bound_textures=True, level_names=LEVEL_NAMES["rac3"], **LATER)
 RAC4 = Format("rac4", "Ratchet: Deadlocked", ties=0x08, shrubs=0x14, mobys=0x30, moby=DL_MOBY,
-              tie_header=UYA_DL_TIE, ratchet_sequences=False, swizzled_textures=True, skeleton_3x4=True,
+              tie_header=UYA_DL_TIE, ratchet_sequences=False, swizzled_textures=True, skeleton_3x4=True, maps_in_textures=True,
               moby_animations=False, sky_short_shells=True, moby_lights=True, lights_in_art=True, tie_colours=0x20, world_lighting=True, moby_bangles=True,
               level_names=LEVEL_NAMES["rac4"], **LATER)
 FORMATS = {f.game: f for f in (RAC1, RAC2, RAC3, RAC4)}

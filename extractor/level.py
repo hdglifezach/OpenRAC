@@ -243,6 +243,8 @@ def textures(level: Level, gs: bytes) -> dict[tuple[str, int], Texture]:
     # The game sends them to GS block 0xB00 and 0xC00 (PSMT8H, seen in level 0's and level 1's GS
     # memory, byte for byte the lump from the stash's address). Offset 0 of the texture data is
     # the first terrain texture, another picture. The CLUTs are the lump's first two, at 0 and 0x400.
+    # Deadlocked keeps them the same way, in row order like its other stashed pictures: cream
+    # pixels whose alpha is the picture (highlights with halos).
     for key, at, size in ((("metal", -2), 0x90, 128), (("metal", -3), 0x98, 64)):
         pixels, palette = unpack("<II", level.index, at)
         if fmt.maps_in_textures:
