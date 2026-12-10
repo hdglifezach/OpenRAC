@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "openrac/guest.h"
+#include "openrac/game_host.h"
 #include "openrac/game_lib.h"
 #include "openrac/sound_engine.h"
 
@@ -28,18 +29,63 @@
 #define RAC4_ASTRM_HANDLER_ID 0xBFE87362u
 #define RAC4_CALLBACK_CAPACITY 256u
 
-/* The weapons' bank: Astrm's stream archive (the sector the game hands the init, func_00439810) is the
- * bank the retail IOP streams into slot 0 of the bank-slot table 0x001D2290 (func_004396F0 writes its
- * handle there). The port loads it from the disc at the init and puts the handle in slot 0 whenever
- * the level change has emptied it. */
-#define RAC4_BANK_SLOTS 0x001D2290u
-/* The archive starts with {u32 first bank offset, u32 0, {u16.. tag, u32 offset, u32 size}[...]}: one bank per
- * weapon, keyed by the weapon's moby class (0x1094 = 4244 is the Dual Vipers, bank at 0x248, 0x3610 bytes). The
- * game's request for a weapon's bank (Astrm subcommand 0xC) is not reached in the port yet, so the starting
- * weapon's bank is the one put in slot 0. */
-#define RAC4_DUAL_VIPERS_BANK 0x248u
+/* The weapons' banks: Astrm's stream archive (its sector handed to the init, func_00439810) holds one
+ * bank per weapon. It starts with its directory, 0x248 bytes: {u32 first bank offset, u32 0} and 48
+ * entries {u32 tag, u32 offset, u32 size}, the tag a weapon's moby class (0x1094 the Dual Vipers, bank at
+ * 0x248, 0x3610 bytes), -1 past the last. The retail IOP returns that directory into the EE at 0x0020BA10,
+ * where func_00439D28 looks a weapon up: a class missing from it needs no bank, so with it empty the
+ * player's weapon code (func_L00_006B9DC8) never asks for one. The ask (func_00439B00) has the stream
+ * manager (func_00439B28) send subcommand 0xC; the bank's handle answers it, and the callback
+ * (func_004396F0) points the weapon's sounds at its stream slot and the handle into 0x001D2290. */
+static uint32_t rac4_word(const void *data, int i);
+
+#define RAC4_ASTRM_DIRECTORY 0x0020BA10u
+#define RAC4_ASTRM_DIRECTORY_BYTES 0x248u
+#define RAC4_ASTRM_DIRECTORY_ENTRIES 48u
 static uint32_t rac4_astrm_sector;
-static uint32_t rac4_astrm_bank;
+static struct {
+    uint32_t tag;
+    uint32_t handle;
+} rac4_weapon_banks[RAC4_ASTRM_DIRECTORY_ENTRIES];
+
+static void rac4_astrm_read_directory(void) {
+    uint8_t directory[RAC4_ASTRM_DIRECTORY_BYTES];
+    if (rac4_astrm_sector == 0 ||
+        !openrac_disc_read((uint64_t)rac4_astrm_sector * 2048u, directory, sizeof directory)) {
+        return;
+    }
+    memcpy(G(RAC4_ASTRM_DIRECTORY), directory, sizeof directory);
+}
+
+/* Subcommand 0xC's bank: the directory's entry for the weapon class, loaded once and kept (the retail
+ * IOP streams it again into whichever of its three slots is free). 0 when the class has none. */
+static uint32_t rac4_astrm_weapon_bank(uint32_t tag) {
+    for (uint32_t i = 0; i < RAC4_ASTRM_DIRECTORY_ENTRIES; i++) {
+        if (rac4_weapon_banks[i].tag == tag && rac4_weapon_banks[i].handle != 0) {
+            return rac4_weapon_banks[i].handle;
+        }
+    }
+    for (uint32_t i = 0; i < RAC4_ASTRM_DIRECTORY_ENTRIES; i++) {
+        const gaddr entry = RAC4_ASTRM_DIRECTORY + 8u + i * 12u;
+        const uint32_t entry_tag = rac4_word(G(entry), 0);
+        if (entry_tag == 0xFFFFFFFFu) {
+            break;
+        }
+        if (entry_tag != tag) {
+            continue;
+        }
+        const uint32_t handle = openrac_sound_load_bank_from_disc(rac4_astrm_sector, rac4_word(G(entry), 1));
+        for (uint32_t j = 0; j < RAC4_ASTRM_DIRECTORY_ENTRIES; j++) {
+            if (rac4_weapon_banks[j].handle == 0) {
+                rac4_weapon_banks[j].tag = tag;
+                rac4_weapon_banks[j].handle = handle;
+                break;
+            }
+        }
+        return handle;
+    }
+    return 0;
+}
 
 typedef struct Rac4PendingCallback {
     gaddr callback;
@@ -122,8 +168,10 @@ static int rac4_handle_astrm(int bytes, const void *host_data, int is_sync, uint
         case 9u: /* per-frame dual-channel poll -> 0 (idle) */
             *reply_out = 0;
             return 1;
+        case 0xCu: /* a weapon's bank into a stream slot (func_00439B28): class, slot; the handle answers */
+            *reply_out = rac4_astrm_weapon_bank(words[2] & 0xFFFFu);
+            return 1;
         case 8u:   /* sync-waited transfer (func_004F2530): must answer callback to avoid *result == -1 hang */
-        case 0xCu: /* streamed bank slot request (func_00439B28): 0 resets slot state cleanly at flush */
             rac4_warn_once_key(0x4C10000u | (subcmd & 0xFFFFu),
                                "[warning] RAC4 Astrm subcommand %#x is stubbed without IOP; answering 0\n",
                                subcmd);
@@ -258,9 +306,7 @@ static int rac4_dispatch_command(unsigned int command, int bytes, gaddr data, in
             }
             if (head[1] == 0xAu) { /* stream system init (func_00439810): 1 lets it enable the slot manager (0x20B9C0 bit 0) */
                 rac4_astrm_sector = rac4_word(host_data, 8);
-                if (rac4_astrm_sector != 0 && rac4_astrm_bank == 0) {
-                    rac4_astrm_bank = openrac_sound_load_bank_from_disc(rac4_astrm_sector, RAC4_DUAL_VIPERS_BANK);
-                }
+                rac4_astrm_read_directory();
                 *reply_out = 1;
                 return 1;
             }
@@ -318,48 +364,8 @@ int func_00158C60(int command_arg, int bytes, int data_arg, int callback_arg, lo
     return 0;
 }
 
-/* What the stream bank's arrival does for its weapon (the levels' func_L00_0059A4F0, retail run once the IOP has
- * streamed the bank in): every sound of the weapon's moby class plays from the stream slot (def+28 = 0) as the
- * bank's own sound i (def+26 = i). The level load (func_L00_005D5CE0) first points every class's sounds at the
- * level's effects bank (slot 3), so without this the Dual Vipers played the level bank's sound 3. The class is
- * looked up as the game does: its id indexes a byte map (level data 0x00249350) into the class table (0x00248800). */
-#define RAC4_CLASS_MAP 0x00249350u
-#define RAC4_CLASS_TABLE 0x00248800u
-#define RAC4_DUAL_VIPERS_CLASS 0x1094u
-#define RAC4_DUAL_VIPERS_SOUNDS 6u
-
-static void rac4_point_weapon_sounds_at_slot0(void) {
-    const uint8_t index = *(const uint8_t *)G(openrac_relocate_level_data(0, RAC4_CLASS_MAP) + RAC4_DUAL_VIPERS_CLASS);
-    if (index == 0xFFu) {
-        return;
-    }
-    const gaddr pclass = rac4_word(G(openrac_relocate_level_data(0, RAC4_CLASS_TABLE)), index);
-    if (pclass == 0 || pclass >= 0x02000000u || *(const uint8_t *)G(pclass + 13u) != RAC4_DUAL_VIPERS_SOUNDS) {
-        return;
-    }
-    const gaddr table = rac4_word(G(pclass), 10); /* +0x28 */
-    if (table == 0 || table >= 0x02000000u || rac4_word(G(table), 7) == 0) { /* +28: already the stream slot */
-        return;
-    }
-    for (uint32_t i = 0; i < RAC4_DUAL_VIPERS_SOUNDS; i++) {
-        const uint32_t slot = 0;
-        const uint16_t sound = (uint16_t)i;
-        memcpy(G(table + i * 32u + 28u), &slot, sizeof slot);
-        memcpy(G(table + i * 32u + 26u), &sound, sizeof sound);
-    }
-}
-
 int func_00157F98(void) {
     rac4_drain_callbacks();
-    if (rac4_astrm_bank != 0) {
-        uint32_t *slot0 = (uint32_t *)G(RAC4_BANK_SLOTS);
-        if (*slot0 == 0) {
-            *slot0 = rac4_astrm_bank;
-        }
-        if (*slot0 == rac4_astrm_bank) {
-            rac4_point_weapon_sounds_at_slot0();
-        }
-    }
     return openrac_lib_snd_FlushSoundCommands();
 }
 
