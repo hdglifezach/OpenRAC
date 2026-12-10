@@ -215,3 +215,33 @@ int func_L00_0061E448(int a0, int a1, float f12, float f13) {
     if (openrac_guest_overlay() <= 0) return func_L00_0061E448__game(a0, a1, f12, f13);
     return func_0047F8A0((gaddr)a0, (__int128)a1, 0, f12, f13);
 }
+
+/* OPENRAC_RAC4_SKIP_WAVES (a debug workaround, owner 2026-12-09): the first arena after Boot Camp spawns
+ * no enemies yet (its node spawn tick, func_L01_0056C878, never feeds the pools), so its wave manager waits
+ * forever. func_L01_0056B5B0 is that manager's idle check (each frame, a0 = its pvars): its wave nodes hang
+ * off owner+0x3F0 (next at node+0x1AC), and a node is done when its progress bits (+0x178) cover its
+ * required bits (+0x174). With the variable set, every node is marked done, so the waves end at once. */
+int func_L01_0056B5B0__game(int a0);
+int func_L01_0056B5B0(int a0) {
+    static int skip = -1;
+    if (skip < 0) {
+        const char* v = openrac_env_string("OPENRAC_RAC4_SKIP_WAVES");
+        skip = v != NULL && v[0] != '\0' && v[0] != '0';
+    }
+    if (skip && a0 != 0 && (gaddr)a0 < 0x02000000u) {
+        gaddr node = GREF(uint32_t, (gaddr)a0 + 0x3F0u);
+        int marked = 0;
+        for (int k = 0; k < 64 && node != 0 && node < 0x02000000u; ++k) {
+            if (GREF(uint32_t, node + 0x178u) != GREF(uint32_t, node + 0x174u)) {
+                GREF(uint32_t, node + 0x178u) = GREF(uint32_t, node + 0x174u);
+                ++marked;
+            }
+            node = GREF(uint32_t, node + 0x1ACu);
+        }
+        if (marked != 0) {
+            fprintf(stderr, "[info] OPENRAC_RAC4_SKIP_WAVES: %d wave(s) of the manager at %08x marked done\n",
+                    marked, (unsigned)a0);
+        }
+    }
+    return func_L01_0056B5B0__game(a0);
+}

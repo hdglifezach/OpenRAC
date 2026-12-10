@@ -208,3 +208,4 @@ func_L00_0061E448	shared	rac4ChallengeWrapper	wrap	the shared wrapper at 0x0061E
 func_004F24A8	boot	rac4LoadingPlanet	wrap	a level number to the loading screen's planet through a jump table into split-off 8-byte cases (host/program.c)	int (int)
 func_004F5C80	render	rac4LoadingFrame	wrap	the loading screen's frame (boot program): notes that it showed, for the loading world (host/render.c)	int (int)
 func_00470BF0	render	rac4MobyProcBoot	wrap	the boot program's MobyProc: over the loading screen its mobys are drawn natively from level 97 (host/render.c)	int (int, int, int, int)
+func_L01_0056B5B0	shared	rac4WaveIdle	wrap	an arena wave manager's idle check; OPENRAC_RAC4_SKIP_WAVES marks its waves done (host/program.c)	int (int)
