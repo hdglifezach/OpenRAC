@@ -47,6 +47,7 @@ import derived  # noqa: E402
 import release  # noqa: E402
 import variant_check  # noqa: E402
 import ctype  # noqa: E402
+import hostgen_cache  # noqa: E402
 import prep  # noqa: E402
 from lower import LEVEL_SHORT_MISS, Unit, UnitReport  # noqa: E402
 from program import Function, Program, Signature, callers_of_unprototyped, users_of_unresolved_derived, users_of_vu0_assembly, vu0_moves, _vu0_op, canon, cname, index_unit, prototype, inherit_results, uninherit_void_results, unbacked_results, merge, read_call_copies, read_level_twins, read_places, read_split_places, read_symbols, read_catalogue, params_from_declarations, widen_forwarded, widen_returns  # noqa: E402
@@ -1174,6 +1175,29 @@ def save_input_cache(cache: Path) -> None:
     os.replace(tmp, cache)
 
 
+# The fingerprint inputs_digest worked out last, as above but with the retail data and the
+# assembly's files counted by their content and their names under the decompilation, not by their
+# path and time: equal in two build trees that read the same inputs (hostgen_cache.py keys on it).
+PORTABLE_DIGEST = ""
+
+
+def _portable_files(roots: list[Path], h) -> None:
+    """The files below ROOTS into the hash H by name and content (a large one by its size and three
+    slices: a disc image)."""
+    for root in roots:
+        for f in sorted(_file_names(root)):
+            h.update(_relative_name(f, root).encode() + b"\0")
+            size = os.stat(f).st_size
+            if size <= 64 << 20:
+                h.update(_file_sha256(Path(f)))
+            else:
+                h.update(str(size).encode())
+                with open(f, "rb") as fh:
+                    for at in (0, size // 2, size - (1 << 20)):
+                        fh.seek(at)
+                        h.update(fh.read(1 << 20))
+
+
 def inputs_digest(source: Path, config: Path, cfg: dict, options: list[str], cache: Path | None = None) -> str:
     """A fingerprint of everything hostgen reads: the decompilation's C and tables, the game's
     configuration, hostgen's own code and the openrac_common modules it imports, the Clang it parses with and the options. Equal
@@ -1230,6 +1254,7 @@ def inputs_digest(source: Path, config: Path, cfg: dict, options: list[str], cac
     for root, f in files:
         h.update(_relative_name(f, root).encode() + b"\0")
         h.update(digests[f])
+    hp = h.copy()  # the portable fingerprint shares all of the above
     # The assembly the setup wrote and the player's disc (hostgen.json "asm", --asm, --asm-source,
     # --retail-*): C is translated from them too, so a new setup or a disc set up after a build
     # changes the output. They are large (thousands of files, a disc image), so each file counts
@@ -1247,12 +1272,57 @@ def inputs_digest(source: Path, config: Path, cfg: dict, options: list[str], cac
             for f in sorted(_files(root)):
                 st = f.stat()
                 h.update(f"{f}\0{st.st_size}\0{st.st_mtime_ns}\0".encode())
+        hp.update(json.dumps({k: v for k, v in a.items() if k not in ("source", "interface_path")},
+                             sort_keys=True, default=str).encode())
+        _portable_files(stat_roots, hp)
     try:
         clang = subprocess.run([clangast.clang_binary(), "--version"], capture_output=True, text=True).stdout
     except (OSError, SystemExit):
         clang = ""
-    h.update((clang + sys.platform + "\0".join(options)).encode())
+    tail = (clang + sys.platform + "\0".join(options)).encode()
+    h.update(tail)
+    global PORTABLE_DIGEST
+    hp.update(tail)
+    PORTABLE_DIGEST = hp.hexdigest()
     return h.hexdigest()
+
+
+def cached_key(args: argparse.Namespace, cfg: dict) -> str | None:
+    """The key of this translation in the shared store (hostgen_cache.py), or None when the store
+    is off or the run writes outside --out."""
+    root = hostgen_cache.directory()
+    if root is None:
+        return None
+    if args.program_out or args.asm_interface_out or args.asm_console or not PORTABLE_DIGEST:
+        print("hostgen: OPENRAC_HOSTGEN_CACHE is not used: this run writes outside --out", file=sys.stderr)
+        return None
+    return hostgen_cache.key(PORTABLE_DIGEST)
+
+
+def restore_from_cache(args: argparse.Namespace, cfg: dict, out: Path, cache_key: str, digest: str) -> bool:
+    """Whether OUT now holds the shared store's entry for CACHE_KEY (and its stamp says so)."""
+    entry = hostgen_cache.entry_dir(hostgen_cache.directory(), cfg["id"], cache_key)
+    started = time.time()
+    try:
+        done = hostgen_cache.restore(entry, out) if entry.is_dir() else None
+    except OSError as e:
+        print(f"hostgen: the shared store's entry could not be restored ({e}); translating", file=sys.stderr)
+        return False
+    if done is None:
+        return False
+    (out / "inputs.sha256").write_text(digest + "\n")
+    if not args.quiet:
+        print(f"hostgen: restored {out} from the shared store ({done['copied']} files written, "
+              f"{done['kept']} unchanged, {done['removed']} removed) in {time.time() - started:.0f} s")
+    return True
+
+
+def store_in_cache(cfg: dict, out: Path, cache_key: str) -> None:
+    """Puts what a translation wrote in the shared store (a failure there never fails the build)."""
+    try:
+        hostgen_cache.store(hostgen_cache.directory(), cfg["id"], cache_key, out)
+    except OSError as e:
+        print(f"hostgen: could not store the outputs in the shared store: {e}", file=sys.stderr)
 
 
 def parse_arguments(argv: list[str] | None) -> argparse.Namespace:
@@ -2226,6 +2296,7 @@ def main(argv: list[str] | None = None, vu0_refused: frozenset[str] | None = Non
     # The translation is skipped when what it reads is what it last wrote from.
     if first is not None:
         digest = first["digest"]
+        cache_key = first.get("cache_key")
     else:
         digest = inputs_digest(source, args.game.resolve(), cfg, args.only + ["--allow-unreadable"] * args.allow_unreadable,
                                cache=out / "inputs.cache")
@@ -2234,6 +2305,9 @@ def main(argv: list[str] | None = None, vu0_refused: frozenset[str] | None = Non
                 print(f"hostgen: {out} is up to date")
             return 0
         save_input_cache(out / "inputs.cache")
+        cache_key = cached_key(args, cfg)
+        if cache_key is not None and restore_from_cache(args, cfg, out, cache_key, digest):
+            return 0
     stamp = out / "inputs.sha256"
     stamp.unlink(missing_ok=True)
     root = out / "prep"
@@ -2263,7 +2337,7 @@ def main(argv: list[str] | None = None, vu0_refused: frozenset[str] | None = Non
     # their functions to the assembly in a second one (users_of_vu0_assembly).
     program.vu0_refused = vu0_refused or frozenset()
     problems = list(first["override_problems"]) if first is not None else override_problems(root, replacements, overridden)
-    keep = {"digest": digest, "used": set(used), "overridden": set(overridden), "units": list(units),
+    keep = {"digest": digest, "cache_key": cache_key, "used": set(used), "overridden": set(overridden), "units": list(units),
             "override_problems": list(problems)}
     try:
         host_rows = configure_program(program, args, cfg, source)
@@ -2391,6 +2465,8 @@ def main(argv: list[str] | None = None, vu0_refused: frozenset[str] | None = Non
     if stop_for_unreadable_units(reports, args.allow_unreadable):
         return 1
     stamp.write_text(digest + "\n")
+    if cache_key is not None:
+        store_in_cache(cfg, out, cache_key)
     return 0
 
 
