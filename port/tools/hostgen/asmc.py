@@ -1624,6 +1624,13 @@ class Translator:
                     raise AsmUnsupported(f"a call to {sym} with more than eight float arguments")
                 out.append(f"f{FARG_REGS[nf]}")
                 nf += 1
+            elif c in QUAD and ni < len(ARG_REGS):
+                # A whole 128-bit register: both halves. `(__int128)rN` alone kept the low doubleword, and
+                # past $a3 no openrac_guest_hi_args slot carries the upper one: Deadlocked's crate drop
+                # (func_L00_005A0360, the crate position in $t0) spawned its pickups with z = garbage, under the floor.
+                r = ARG_REGS[ni]
+                out.append(f"({c})(((unsigned __int128){self.H(r)} << 64) | (openrac_u64){self.R(r)})")
+                ni += 1
             elif c in INT_TYPES or c in WIDE or c == "double":
                 reg = (self.R(ARG_REGS[ni]) if ni < len(ARG_REGS)
                        else f"openrac_ee_ld((openrac_u32)r29 + {8 * (ni - len(ARG_REGS))}u)")
