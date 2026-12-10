@@ -437,13 +437,6 @@ std::vector<rac1::JointMatrix> evaluate_moby(
     if (g_joint_cache != 0 && keys == nullptr) {
         const std::size_t moby_joints = at<std::uint8_t>(ram, moby + g_joint_cache - 1);
         const auto cache = at<std::uint32_t>(ram, moby + g_joint_cache);
-        const int dbg_oc = at<std::int16_t>(ram, moby + 0xBC);
-        static int dbg_r = 0, dbg_c = 0;
-        const bool log_this = bind && ((dbg_oc == 8554 && ++dbg_r == 400) || (dbg_oc == 10 && ++dbg_c == 400));
-        if (log_this) {
-            std::fprintf(stderr, "[DBG_POSE] oc=%d moby=0x%08x cls=0x%08x joints=%zu moby_joints=%zu cache=0x%08x skel=0x%08x\n",
-                dbg_oc, moby, cls, joints, moby_joints, cache, skeleton);
-        }
         if (joints == 0 || joints > kMaxJoints || moby_joints == 0 || moby_joints > joints
             || cache == 0 || !inside(ram, cache, 0x40 * moby_joints)
             || (bind && !inside(ram, skeleton, 0x30 * moby_joints))) {
@@ -503,12 +496,6 @@ std::vector<rac1::JointMatrix> evaluate_moby(
                 }
             }
             out[j] = f;
-            if (log_this && j < 4) {
-                std::fprintf(stderr, "  j=%zu P0=(%.3f,%.3f,%.3f) P3=(%.2f,%.2f,%.2f) S0=(%.3f,%.3f,%.3f) S3=(%.2f,%.2f,%.2f) F3=(%.2f,%.2f,%.2f)\n",
-                    j, p[0][0], p[0][1], p[0][2], p[3][0], p[3][1], p[3][2],
-                    s[0][0], s[0][1], s[0][2], s[3][0], s[3][1], s[3][2],
-                    f[3][0], f[3][1], f[3][2]);
-            }
         }
         return out;
     }
