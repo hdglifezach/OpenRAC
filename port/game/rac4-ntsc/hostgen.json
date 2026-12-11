@@ -1002,7 +1002,18 @@
       "func_L04_004DD428": "float (int)",
       "func_L05_004FE688": "float (int)",
       "func_L00_0061E4A8": "int (int, int, int, int, int, int, float)",
-      "func_L00_0061E5D0": "int (int, int, int, int, int, int)"
+      "func_L00_0061E5D0": "int (int, int, int, int, int, int)",
+      "func_L01_004AE578": "int (int)",
+      "func_L01_004AE5F8": "int (int)",
+      "func_L01_004CA240": "int (int)",
+      "func_L01_004D91E0": "int (int)",
+      "func_L01_004E51F0": "int (int)",
+      "func_L01_00481790": "int (int, int)",
+      "func_L01_0048F9F8": "int (int, int, int)",
+      "func_L01_00453820": "float (int)",
+      "func_L01_00453930": "int (int)",
+      "func_L01_003EE950": "float (int)",
+      "func_L02_004CF710": "float (int)"
     },
     "signature_allow": {
       "func_0015AC30": "sweep 2026-12-11 batch 1 baseline, not reviewed yet: reads 8 integer and 0 float argument registers, its signature takes 0 and 0",
