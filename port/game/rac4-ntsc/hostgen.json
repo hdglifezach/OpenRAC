@@ -395,6 +395,7 @@
   "ps2_float": ["func_0046DAF8", "func_L00_005DF528"],
   "asm": {
     "enabled": true,
+    "void_table_results": true,
     "discover_entries": true,
     "forward_unprototyped": true,
     "dirs": [],
