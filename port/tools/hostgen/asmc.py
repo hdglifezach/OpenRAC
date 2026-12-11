@@ -1750,16 +1750,39 @@ class Translator:
         return self._fregs
 
     def _reads_f0_after(self, at: int) -> bool:
-        """Whether the code after the call at `at` reads $f0 before it writes it (in a straight line)."""
-        for a in range(at + 8, at + 8 + 4 * 64, 4):
+        """Whether the code after the call at `at` reads $f0 before it writes it (in a straight line).
+        The line goes on through an unconditional branch to its target, and a `jr $ra` of a function
+        whose own result is a float reads $f0 (it is that result): Deadlocked's func_L01_0056DF50
+        calls a moby class's float getter through a code address and branches to its epilogue, so the
+        getter's $f0 was dropped and the function returned 0.0 - Valix's Power Up! orb markers waited
+        for a hack progress of 1.0 that never came."""
+        a, steps = at + 8, 0
+        while steps < 64:
+            steps += 1
             ins = self.at(a)
             if ins is None or a not in self.reach:
                 return False
             _, _, rf, wf = rw(ins)
             if 0 in rf:
                 return True
-            if 0 in wf or is_control(ins):
+            if 0 in wf:
                 return False
+            if is_control(ins):
+                slot = self.at(a + 4)
+                if slot is not None:
+                    _, _, srf, swf = rw(slot)
+                    if 0 in srf:
+                        return True
+                    if 0 in swf:
+                        return False
+                if ins.op == "jr" and ins.rs == 31:
+                    sig = getattr(self, "sig", None)
+                    return sig is not None and canon(sig.ret, self.program.typedefs) == "float"
+                if ins.op == "j" or (ins.op == "beq" and ins.rs == ins.rt):
+                    a = ins.target
+                    continue
+                return False
+            a += 4
         return False
 
     def _reads_after(self, at: int, reg: int, fpu: bool) -> bool:
