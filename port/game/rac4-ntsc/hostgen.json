@@ -16,6 +16,7 @@
   "level_unit_dirs": ["overlays/"],
   "call_copies": "tables/call_copies.tsv",
   "data_copies": "tables/data_copies.tsv",
+  "table_entries": "tables/table_entries.tsv",
   "small_copies_own_data": 64,
   "relocate": [2220416, 8388608],
   "level_extents": true,

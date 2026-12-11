@@ -41,6 +41,7 @@ from openrac_common import tables  # noqa: E402
 
 import asmc  # noqa: E402
 import data_refs  # noqa: E402
+import table_entries  # noqa: E402
 import asmext  # noqa: E402
 import clangast  # noqa: E402
 import derived  # noqa: E402
@@ -1210,7 +1211,7 @@ def inputs_digest(source: Path, config: Path, cfg: dict, options: list[str], cac
     for shared in [config.parent / d for d in cfg.get("host_shared", [])] or [
             config.parent.parent / str(cfg.get("game", "")) / "host"]:
         paths += sorted(shared.glob("*.c"))
-    for key in ("libraries", "hand", "assembly_allow", "result_allow", "data_allow", "overrides", "split_places", "call_copies", "data_copies", "level_twins", "folded_wrappers", "play_queries"):
+    for key in ("libraries", "hand", "assembly_allow", "result_allow", "data_allow", "overrides", "split_places", "call_copies", "data_copies", "level_twins", "folded_wrappers", "play_queries", "table_entries"):
         if cfg.get(key):
             paths.append(config.parent / cfg[key])
     if cfg.get("drafts"):
@@ -1711,6 +1712,21 @@ def configure_program(program: Program, args: argparse.Namespace, cfg: dict, sou
     program.spilled_locals = {sym: list(names) for sym, names in cfg.get("spilled_locals", {}).items()}
     program.entries = {sym: int(str(off), 0) for sym, off in cfg.get("entries", {}).items()}
     program.inner_entries = set(cfg.get("inner_entries", []))
+    # hostgen.json "table_entries": a table_entries.py table of the routines the game reaches only
+    # through an address in its data that lies inside a function the catalogue joined it to (rac4's
+    # 0x003ED690, 8 bytes into func_L02_003ED688: "call to code address X, which no function of the
+    # port has", the call skipped). Each row is a function of its own, translated from the levels'
+    # code at its places, and an inner entry: no start that cuts the function around it in two.
+    if cfg.get("table_entries"):
+        taken = {p for places in program.places.values() for p in places}
+        taken |= {(ov, addr + off) for sym, off in program.entries.items() for ov, addr in program.places.get(sym, ())}
+        for sym, places in table_entries.read(args.game.parent / cfg["table_entries"]):
+            places = [p for p in places if p not in taken]
+            if not places or sym in program.functions:
+                continue
+            program.places[sym] = places
+            program.functions[sym] = Function(sym, Signature(ctype.Base("int"), (), False, False), asm=True)
+            program.inner_entries.add(sym)
     # hostgen.json "inner_extents": {"places": <catalogue>, "levels": [...]}: each catalogue row's
     # span (its place and size) in those levels, inside which no address starts a function
     # (retail.starts_of): a second executable's levels whose functions the catalogue sizes but no
@@ -2377,7 +2393,13 @@ def main(argv: list[str] | None = None, vu0_refused: frozenset[str] | None = Non
         # signature_guard: before the stamp, so the next build says it again.
         sig_allow = a_cfg.get("signature_allow", {})
         drops = summary.get("assembly_signature_drops", {})
-        unallowed = {k: v for k, v in drops.items() if k not in sig_allow}
+        # The routines of hostgen.json "table_entries" are written by a tool, not reviewed one by
+        # one: what their code disagrees with is said, and the build goes on.
+        generated = {sym for sym, _ in table_entries.read(args.game.parent / cfg["table_entries"])} if cfg.get("table_entries") else set()
+        for name in sorted(set(drops) & generated - set(sig_allow)):
+            for line in drops[name]:
+                print(f"hostgen: warning: {name} (a table entry, translated from its assembly): {line}", file=sys.stderr)
+        unallowed = {k: v for k, v in drops.items() if k not in sig_allow and k not in generated}
         unused = sorted(k for k in sig_allow if k not in drops)
         for name in unused:
             print(f"hostgen: error: hostgen.json \"asm\" \"signature_allow\" allows {name}, whose code no longer "
