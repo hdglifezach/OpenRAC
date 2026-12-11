@@ -49,7 +49,7 @@ Read with `std::getenv` throughout `port/`. The authoritative list is
 | `OPENRAC_DATA` | folder | The data folder when `--data` is absent. |
 | `OPENRAC_DIRECT` | set | With `--level N`: straight into level N from the title. Without `--level` it does nothing. |
 | `OPENRAC_PRESS` | `FRAME:MASK:FRAMES[:LX:LY[:RX:RY]],...` | Scripted pad input on port 0. See [PRACTICE.md](PRACTICE.md) §4. |
-| `OPENRAC_WRITE` | `FRAME:ADDRESS:VALUE[:FRAMES],...` | Write a 32-bit word into game RAM at each vertical blank. |
+| `OPENRAC_WRITE` | `FRAME:ADDRESS:VALUE[:FRAMES[:h\|b]],...` | Write a 32-bit word (`:h` a halfword, `:b` a byte) into game RAM at each vertical blank. |
 | `OPENRAC_CONTROL_FRAMES` | N | End the run N window frames after the player got control. |
 | `OPENRAC_HIDDEN` | set | With `--window`: make and draw the window but never show it. |
 | `OPENRAC_DEVELOPER` | `1` | The launcher's developer mode: the Options rows, the Planets page, the **F1 level select**. |

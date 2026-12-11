@@ -687,7 +687,7 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
      "water view: 0 lit, 1-4 simulation, 5 direct, 6 reflections, 7 lighting, 8 mask, 9 captures, 10 GI fallback, 11 cached GI, 12 reference selection, 13 foam off, 14 foam mask, 15 reference foam, 16 shoreline mask, 17 reference shoreline"},
     {Var::Write, "OPENRAC_WRITE",
      Kind::Text, Truth::NotAFlag, "none",
-     "FRAME:ADDRESS:VALUE[:FRAMES],...: words written into game memory by script"},
+     "FRAME:ADDRESS:VALUE[:FRAMES[:h|b]],...: words (h halfwords, b bytes) written into game memory by script"},
 }};
 // clang-format on
 
