@@ -192,6 +192,7 @@ enum class Var : std::uint16_t {
     Rac4FadeStrict,
     Rac4SkipWaves,
     Rac4Next,
+    Rac4UnlockChallenges,
     Reach,
     Record,
     RenderGraphDump,

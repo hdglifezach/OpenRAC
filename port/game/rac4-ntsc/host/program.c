@@ -169,9 +169,13 @@ void rac4_program_probe(void) {
                 first[8] = 3;
                 first[9] = 0;
                 const int defined = level == 2 ? 7 : (level == 4 ? 6 : 1); /* retail's counts (Catacrom, Sarathos) */
+                /* OPENRAC_RAC4_UNLOCK_CHALLENGES=1 (test aid): every defined challenge is available, so the pause
+                 * menu's CHALLENGES page can start any of them (Sarathos's Puma and Landstalker ones). */
+                const char* unlock = openrac_env_string("OPENRAC_RAC4_UNLOCK_CHALLENGES");
+                const uint8_t others = (unlock != NULL && unlock[0] == '1') ? 3 : 1;
                 for (int i = 1; i < defined; i++) {
                     if (first[i * 12 + 8] == 0) {
-                        first[i * 12 + 8] = 1;
+                        first[i * 12 + 8] = others;
                     }
                 }
             }
