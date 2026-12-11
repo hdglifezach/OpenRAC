@@ -397,6 +397,7 @@
   "asm": {
     "enabled": true,
     "void_table_results": true,
+    "void_value_definitions": true,
     "discover_entries": true,
     "forward_unprototyped": true,
     "dirs": [],

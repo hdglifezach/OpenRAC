@@ -2791,6 +2791,8 @@ class Stage:
     c_drops: dict = field(default_factory=dict)  # asm.signature_check over the C (c_argument_drops)
     c_reads: dict = field(default_factory=dict)  # name -> [integer, float] argument registers its code reads
     params_from_code: list = field(default_factory=list)  # asm.params_from_code's additions
+    # asm.void_value_definitions: name -> "int|float: callers at ..." (void_value_definitions)
+    void_values: dict = field(default_factory=dict)
 
 
 def parse_wide(table: dict | None) -> dict | None:
@@ -2991,6 +2993,121 @@ def apply_signatures(program: Program, a: dict, discovered: bool, host_text: str
         f.sig = Signature.of(ctype.parse(text))
 
 
+def _straight_read(words: list[int], k: int, base: int, reg: int, fpu: bool) -> bool:
+    """Whether the code after the call at word k (its delay slot k + 1) reads `reg` ($f`reg` with
+    fpu) before it writes it or leaves the straight line: the call's result used (Translator.
+    _reads_after, over a program's raw words)."""
+    for j in range(k + 2, min(len(words), k + 2 + 64)):
+        ins = asm.decode(words[j], base + 4 * j)
+        if ins.op == "?":
+            return False
+        rg, wg, rf, wf = rw(ins)
+        reads, writes = (rf, wf) if fpu else (rg, wg)
+        if reg in reads:
+            return True
+        if reg in writes or is_control(ins):
+            return False
+    return False
+
+
+def result_readers(source_of: "retail.Retail", targets: set[tuple[int, int]]) -> dict:
+    """For each (program, address) of `targets`: the retail jal sites that call it, and which of them
+    read $v0 or $f0 after the call ({place: {"calls": n, "v0": [(program, site)], "f0": [...]}}). A
+    jal's target is the executable's below the levels' code (retail.Retail.called's convention)."""
+    import struct
+    out = {t: {"calls": 0, "v0": [], "f0": []} for t in targets}
+    homes = [-1] + sorted(source_of.levels)
+    for home in homes:
+        for p in source_of.code_parts(home):
+            n = len(p.data) // 4
+            words = list(struct.unpack_from(f"<{n}I", p.data))
+            for k, w in enumerate(words):
+                if w >> 26 != 3:
+                    continue
+                t = ((p.base + 4 * k) & 0xF0000000) | ((w & 0x3FFFFFF) << 2)
+                key = (home if t >= source_of.low else -1, t)
+                hit = out.get(key)
+                if hit is None:
+                    continue
+                hit["calls"] += 1
+                site = (home, p.base + 4 * k)
+                if _straight_read(words, k, p.base, 2, False):
+                    hit["v0"].append(site)
+                if _straight_read(words, k, p.base, 0, True):
+                    hit["f0"].append(site)
+    return out
+
+
+def void_value_definitions(tr: "Translator", program: Program, source_of: "retail.Retail | None",
+                           leave: set) -> dict[str, str]:
+    """asm.void_value_definitions in hostgen.json: a function whose C definition returns `void` while
+    the retail game returns a value in $v0 ($f0) that its callers use. The decompilation matches such
+    a function as void (the value is what its last call or load leaves in the register, which the
+    matching C need not name: Valix's func_L01_005A01A8 ends in `func_L00_005BD140(...);`, whose
+    colour its caller 005A0228 stores to moby+0x60), so the port's translation drops it and every
+    caller reads 0. asm.void_table_results covers the functions with no C; this covers those with C.
+    Strict, both from the retail code: some retail caller reads the register right after its jal
+    (before writing it, in a straight line: a compiler reads a call's $v0/$f0 only when the callee
+    returns it), and the function's own code leaves a value in it that reaches its jr $ra
+    (Translator._reaches_return). Such a definition is left to its assembly (as a "from_assembly"
+    row leaves it) with an `int` (or `float`) result, so the translation returns the register and
+    its callers, translated or C, get it. A declaration elsewhere with a result is noted, not
+    required. Not for the port's own host or wrapped functions, statics, variadics, or those left
+    as stubs on purpose ("leave"). Returns name -> what was found, for the report."""
+    if source_of is None:
+        return {}
+    cands: dict[str, Function] = {}
+    for sym, f in sorted(program.functions.items()):
+        if (f.unit is None or f.unit == "<asm>" or f.static or f.sig.variadic or sym in leave
+                or sym in program.host or sym in program.wrap or sym in program.from_assembly):
+            continue
+        if canon(f.sig.ret, program.typedefs) != "void" or not program.code_places(sym):
+            continue
+        cands[sym] = f
+    places = {sym: program.code_places(sym) for sym in cands}
+    readers = result_readers(source_of, {pl for ps in places.values() for pl in ps})
+    found: dict[str, str] = {}
+    for sym, f in cands.items():
+        v0 = [s for pl in places[sym] for s in readers[pl]["v0"]]
+        f0 = [s for pl in places[sym] for s in readers[pl]["f0"]]
+        if not v0 and not f0:
+            continue
+        # Its place is its own code (the decompilation's C stands for it there).
+        hit = tr.find(f) or next((p for p in places[sym] if tr.index.code.get(p) is not None), None)
+        if hit is None:
+            continue
+        try:
+            tr._load(f, hit)
+        except (AsmUnsupported, Unsupported):
+            continue
+        if v0 and tr._reaches_return(2, False):
+            ret, sites = ctype.Base("int"), v0
+        elif f0 and tr._reaches_return(0, True):
+            ret, sites = ctype.Base("float"), f0
+        else:
+            continue
+        sig = Signature(ret, f.sig.params, f.sig.variadic, f.sig.prototyped)
+        moved = Function(sym, sig, None, asm=True, declared=f.declared)
+        # Its assembly must translate, or the function would become a stub that does nothing: its C
+        # stays then.
+        try:
+            r = tr.translate(moved, hit)
+        except Exception:  # noqa: BLE001 - a trial: anything that stops it keeps the C
+            continue
+        if r.text is None:
+            continue
+        program.functions[sym] = moved
+        program.from_assembly.add(sym)
+        declared = sorted({d.ret.name if isinstance(d.ret, ctype.Base) else str(d.ret) for d in f.declared
+                           if canon(d.ret, program.typedefs) != "void"})
+        found[sym] = (f"{ret.name}: {len(sites)} caller(s) read it, first at "
+                      f"{'core' if sites[0][0] < 0 else 'L%02d' % sites[0][0]}:{sites[0][1]:08X}"
+                      + (f"; declared {', '.join(declared)} elsewhere" if declared else "")
+                      + f"; C was {f.unit}")
+    program.index_places()
+    return found
+
+
 def run(program: Program, cfg: dict, source: Path, host_text: str = "", jobs: int = 1) -> tuple[Stage, dict[str, Result]]:
     """Reads the assembly (when it is there), and translates every stub it has assembly for.
     The functions translated are given C (Function.unit "<asm>") and the signature their
@@ -3090,6 +3207,8 @@ def run(program: Program, cfg: dict, source: Path, host_text: str = "", jobs: in
     # missing from the catalogue. Register use alone cannot distinguish a
     # packed 64-bit descriptor from an integer.
     apply_signatures(program, a, discovered=True)
+    if a.get("void_value_definitions"):
+        stage.void_values = void_value_definitions(tr, program, source_of, set(a.get("leave", {})))
     # A stub whose place has C under another spelling (func_0020C828 for FUN_0020c828) is that C
     # already: calls to it go there (Program.canonical).
     # "leave": routines kept as their stubs on purpose, each with why (a fragment of another routine

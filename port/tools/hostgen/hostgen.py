@@ -916,6 +916,9 @@ def write_report(out: Path, reports: list[UnitReport], program: Program, extra: 
         "c_argument_reads": dict(sorted(getattr(stage, "c_reads", {}).items())),
         # asm.params_from_code: the definitions given the parameters their code reads (asmc.params_from_code).
         "params_from_code": sorted(getattr(stage, "params_from_code", [])),
+        # asm.void_value_definitions: C defined void whose retail code returns a value its callers read,
+        # left to its assembly with that result (asmc.void_value_definitions).
+        "void_value_definitions": dict(sorted(getattr(stage, "void_values", {}).items())),
         "without_c_or_assembly": sorted(stage.without_asm),
         "shadows": {**{k: "translated" for k in stage.shadows}, **stage.shadow_why},
         # Each function with no C or with C from its assembly: where it sits, and the spelling with
