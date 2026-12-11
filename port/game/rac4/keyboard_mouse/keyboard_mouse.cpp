@@ -37,6 +37,29 @@ constexpr std::int32_t kStateBoltCrank = 55;
 // own limit, so the bolt turns at full speed.
 constexpr float kCrankStep = 0.15f;
 
+// The player's state word in each level's player block (its place + 0x1F0): level 1 (the station and
+// the Battledome) 0x2304D0, Catacrom (2) 0x3480 below it, Sarathos (4) 0x3500 below, Kronos (5)
+// 0x22D410, Torval (10) 0x22D210. 0 for a level whose block is not known (on foot there).
+constexpr std::uint32_t player_state_address(int level) {
+    switch (level) {
+        case 1: return 0x2304D0u;
+        case 2: return 0x22D050u;
+        case 4: return 0x22CFD0u;
+        case 5: return 0x22D410u;
+        case 10: return 0x22D210u;
+        default: return 0u;
+    }
+}
+// What the state word reads while Ratchet drives (measured: Torval's and Sarathos's hoverbikes, the
+// Puma) and while he is mounted on a turret (Kronos's junction turret).
+constexpr std::int32_t kStateVehicle = 49;
+constexpr std::int32_t kStateTurret = 152;
+// A vehicle steers by the right stick's position, and a mouse gives a stick only while it moves: its
+// motion is held as a steering that eases back to the centre (a tick's share kept), a 40 px swipe
+// being a full lock for a moment.
+constexpr float kSteerKept = 0.94f;
+constexpr float kPixelsForFullSteer = 40.0f;
+
 openrac::Mod* s_mod = nullptr;
 kbm::Settings s_set;
 kbm::Virtual s_pad;
@@ -49,6 +72,7 @@ kbm::MenuDirections s_dirs;
 std::array<kbm::Repeat, 4> s_wasd_dirs{};
 bool s_ring_open = false;
 float s_crank_angle = 0.0f;
+float s_steer = 0.0f;  // the held steering of a vehicle, -1..1 (right > 0)
 std::uint32_t s_tick = kNoTick;
 kbm::Capture s_capture;
 
@@ -211,6 +235,12 @@ std::uint16_t rac4_buttons_for(Context where, kbm::ActionSet held, const openrac
     return b;
 }
 
+// The player's state word, 0 where the level's block is not known.
+std::int32_t player_state() {
+    const std::uint32_t at = player_state_address(openrac_guest_overlay());
+    return at != 0 ? s_mod->memory().read<std::int32_t>(at) : 0;
+}
+
 void step(const openrac_input* in, const kbm::PadState& pad) {
     const Context where = where_is_game();
     static const bool kScriptedHidden = [] {
@@ -292,10 +322,27 @@ void step(const openrac_input* in, const kbm::PadState& pad) {
         // Deadlocked's Lock-Strafe right stick is rate-based. A three-tick filter softens sparse
         // mouse events on both axes while returning smoothly to centre and never fighting a pad.
         s_look.step_rate(dx, dy, s_set.look);
-        s_pad.right_x = s_look.x;
-        s_pad.right_y = s_look.y;
+        const std::int32_t state = player_state();
+        if (state == kStateTurret) {
+            // A turret aims with the left stick (the right does nothing there): the mouse's turn
+            // joins the keys' on it.
+            s_pad.left_x = std::clamp(s_pad.left_x + s_look.x, -1.0f, 1.0f);
+            s_pad.left_y = std::clamp(s_pad.left_y + s_look.y, -1.0f, 1.0f);
+            s_steer = 0.0f;
+        } else if (state == kStateVehicle) {
+            // The steering is held, not a rate: the mouse's sideways motion is kept and eases off.
+            const float turn = s_set.look.sensitivity / kPixelsForFullSteer;
+            s_steer = std::clamp(s_steer * kSteerKept + dx * turn, -1.0f, 1.0f);
+            s_pad.right_x = s_steer;
+            s_pad.right_y = s_look.y;
+        } else {
+            s_pad.right_x = s_look.x;
+            s_pad.right_y = s_look.y;
+            s_steer = 0.0f;
+        }
     } else {
         s_look.reset();
+        s_steer = 0.0f;
     }
 }
 
@@ -334,6 +381,7 @@ void load(openrac::Mod& mod) {
     s_wasd_dirs = {};
     s_ring_open = false;
     s_crank_angle = 0.0f;
+    s_steer = 0.0f;
     s_tick = kNoTick;
     s_capture.reset();
 

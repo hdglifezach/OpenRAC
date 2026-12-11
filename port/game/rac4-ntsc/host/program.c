@@ -66,8 +66,9 @@ static int loading_flight(void) {
  * turn and the player's state, from the player's block. Level 1 (the station and the Battledome) keeps
  * its place at 0x2302E0, its turn (x, y, yaw) at 0x369010 and its state at 0x2304D0; Catacrom IV's block
  * lies 0x3480 lower, Sarathos's (level 4) 0x80 lower still (place 0x22CDE0; its turn reads the yaw the
- * Landstalker holds too: -1.544 on its pad), Kronos's (level 5) 0x30C0 lower (place 0x22D220) and the Valix Belt's
- * (level 7) 0x3640 lower (place 0x22CCA0, turn 0x3659D0, state 0x22CE90). A level whose block is not known says no hero. */
+ * Landstalker holds too: -1.544 on its pad), Kronos's (level 5) 0x30C0 lower (place 0x22D220), the Valix Belt's
+ * (level 7) 0x3640 lower (place 0x22CCA0, turn 0x3659D0, state 0x22CE90) and Torval's (level 10) 0x32C0 lower
+ * (place 0x22D020, state 0x22D210: 49 on the hoverbike). A level whose block is not known says no hero. */
 #define HERO_POSITION 0x002302E0u
 #define HERO_ROTATION 0x00369010u
 #define HERO_STATE 0x002304D0u
@@ -75,6 +76,7 @@ static int loading_flight(void) {
 #define SARATHOS_BLOCK 0x3500u
 #define KRONOS_BLOCK 0x30C0u
 #define VALIX_BLOCK 0x3640u
+#define TORVAL_BLOCK 0x32C0u
 
 static int hero(float position[3], float rotation[3], int32_t* state) {
     int32_t level;
@@ -88,6 +90,8 @@ static int hero(float position[3], float rotation[3], int32_t* state) {
         lower = KRONOS_BLOCK;
     } else if (level == 7) {
         lower = VALIX_BLOCK;
+    } else if (level == 10) {
+        lower = TORVAL_BLOCK;
     } else if (level != 1) {
         return 0;
     }
