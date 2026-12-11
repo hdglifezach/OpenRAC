@@ -1707,7 +1707,8 @@ class Translator:
         GetEffectTex, func_L01_00404040, reached through a folded copy's own call: cut to 32 bits,
         its CLUT and height were lost and Annihilation Nation's mirror was drawn as stripes)."""
         floats = any(r in self._float_writes() or r in self._float_parameters() for r in FARG_REGS)
-        ret = "float" if float_result or self._reads_f0_after(at) else "unsigned long long" if wide_result else "int"
+        where = None if float_result else self._f0_after(at)
+        ret = "float" if float_result or where else "unsigned long long" if wide_result else "int"
         params = ["openrac_u64"] * 8 + (["float"] * 8 if floats else [])
         args = [self.R(r) for r in ARG_REGS] + ([f"f{r}" for r in FARG_REGS] if floats else [])
         # The integer arguments past the eighth, which the caller keeps at 0($sp), 8($sp)...: the
@@ -1727,7 +1728,11 @@ class Translator:
         ints = ", ".join(f"(openrac_u64){self.R(r)}" for r in ARG_REGS)
         fl = ", ".join(f"f{r}" if floats else "0.0f" for r in FARG_REGS)
         regs = f"{value}, (const openrac_u64[8]){{{ints}}}, (const float[8]){{{fl}}}, &fr_"
-        if ret == "float":
+        if ret == "float" and where == "return":
+            # Only the function's own float result reads $f0: the callee may return either kind,
+            # and many of these functions hand back their whole $v0 too (asm.quad_functions).
+            body = f"{{ float fr_; r2 = {S32(f'(int)openrac_guest_call_regs({regs}, 1)')}; f0 = fr_; }}"
+        elif ret == "float":
             body = f"{{ float fr_; (void)openrac_guest_call_regs({regs}, 1); f0 = fr_; }}"
         elif ret == "unsigned long long":
             body = f"{{ float fr_; r2 = (openrac_u64)openrac_guest_call_regs({regs}, 0); }}"
@@ -1758,17 +1763,57 @@ class Translator:
         return self._fregs
 
     def _reads_f0_after(self, at: int) -> bool:
-        """Whether the code after the call at `at` reads $f0 before it writes it (in a straight line)."""
-        for a in range(at + 8, at + 8 + 4 * 64, 4):
+        """Whether the code after the call at `at` reads $f0 before it writes it (_f0_after)."""
+        return self._f0_after(at) is not None
+
+    def _f0_after(self, at: int) -> str | None:
+        """Where the code after the call at `at` reads $f0 before it writes it, in a straight line:
+        "code", "return" (only as the result the function itself hands back) or None.
+
+        The line includes the delay slot of the branch that ends it (Deadlocked's vehicle check
+        func_0053EF90 reads its height getter's $f0 in the delay slot of the `b` after the call: no
+        "[Triangle] Take Over" on Kronos), and goes on through an unconditional branch to its target.
+        The `jr $ra` of a function whose own result is a float reads $f0 (it hands that result back:
+        func_L01_0056DF50 branches to its epilogue after a moby class's float getter, and Valix's
+        Power Up! orb markers waited for a hack progress of 1.0) - unless the code on the way read
+        $v0: then the callee returns an integer and the function hands back a $f0 it set itself
+        (func_L00_005DDF50 reads a matrix through the pointer its call returns; translated as a
+        float call, $v0 was lost: the Battledome's jet troopers stood still and its win never came).
+        A call found float only at the return keeps $v0 too (indirect)."""
+        a, steps, v0_read, v0_set = at + 8, 0, False, False
+        while steps < 64:
+            steps += 1
             ins = self.at(a)
             if ins is None or a not in self.reach:
-                return False
-            _, _, rf, wf = rw(ins)
+                return None
+            rg, wg, rf, wf = rw(ins)
             if 0 in rf:
-                return True
-            if 0 in wf or is_control(ins):
-                return False
-        return False
+                return "code"
+            v0_read = v0_read or (2 in rg and not v0_set)
+            v0_set = v0_set or 2 in wg
+            if 0 in wf:
+                return None
+            if not is_control(ins):
+                a += 4
+                continue
+            slot = self.at(a + 4)
+            if slot is not None and a + 4 in self.reach:
+                srg, swg, srf, swf = rw(slot)
+                if 0 in srf:
+                    return "code"
+                v0_read = v0_read or (2 in srg and not v0_set)
+                v0_set = v0_set or 2 in swg
+                if 0 in swf:
+                    return None
+            if ins.op == "jr" and ins.rs == 31:
+                sig = getattr(self, "sig", None)
+                float_fn = sig is not None and canon(sig.ret, self.program.typedefs) == "float"
+                return "return" if float_fn and not v0_read else None
+            if ins.op == "j" or (ins.op == "beq" and ins.rs == ins.rt):
+                a = ins.target
+                continue
+            return None
+        return None
 
     def _reads_after(self, at: int, reg: int, fpu: bool) -> bool:
         """Whether the code after the call at `at` reads `reg` ($f`reg` with fpu) before it writes it
