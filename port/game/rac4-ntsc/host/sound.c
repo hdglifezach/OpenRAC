@@ -5,6 +5,7 @@
  */
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "openrac/guest.h"
@@ -208,12 +209,59 @@ static int rac4_sound_log(void) {
     return on;
 }
 
+#ifdef _WIN32
+/* OPENRAC_SOUND_LOG=stack=0xd6,0x12f: besides the log, the native call chain (offsets from the exe's base, look
+ * them up in the pdb: lldb `image lookup -a <base+off>`) of the first requests for those sounds and then every
+ * 500th, to find which game code asks for a sound. */
+__declspec(dllimport) unsigned short __stdcall RtlCaptureStackBackTrace(unsigned long, unsigned long, void **, unsigned long *);
+__declspec(dllimport) void *__stdcall GetModuleHandleA(const char *);
+
+static void rac4_sound_stack(uint32_t sound) {
+    static uint32_t wanted[8];
+    static unsigned counts[8];
+    static int nwanted = -1;
+    if (nwanted < 0) {
+        nwanted = 0;
+        const char *s = openrac_env_string("OPENRAC_SOUND_LOG");
+        s = (s != NULL && strncmp(s, "stack=", 6) == 0) ? s + 6 : NULL;
+        while (s != NULL && *s != '\0' && nwanted < 8) {
+            char *end = NULL;
+            wanted[nwanted++] = (uint32_t)strtoul(s, &end, 0);
+            s = (end != NULL && *end == ',') ? end + 1 : NULL;
+        }
+    }
+    for (int i = 0; i < nwanted; i++) {
+        if (wanted[i] != sound) {
+            continue;
+        }
+        const unsigned n = ++counts[i];
+        if (n <= 3 || n % 500 == 0) {
+            void *frames[16];
+            const unsigned short got = RtlCaptureStackBackTrace(2, 16, frames, NULL);
+            const char *base = (const char *)GetModuleHandleA(NULL);
+            fprintf(stderr, "[debug] rac4 snd stack sound %#x #%u:", sound, n);
+            for (unsigned short k = 0; k < got; k++) {
+                fprintf(stderr, " +%#llx", (unsigned long long)((const char *)frames[k] - base));
+            }
+            fprintf(stderr, "\n");
+        }
+    }
+}
+#else
+static void rac4_sound_stack(uint32_t sound) {
+    (void)sound;
+}
+#endif
+
 static int rac4_dispatch_command(unsigned int command, int bytes, gaddr data, int is_sync, uint32_t *reply_out) {
     const int handled = rac4_dispatch_command_inner(command, bytes, data, is_sync, reply_out);
     if (rac4_sound_log()) {
         uint32_t w[4] = {0, 0, 0, 0};
         if (data != 0 && bytes > 0) {
             memcpy(w, G(data), bytes < (int)sizeof w ? (size_t)bytes : sizeof w);
+        }
+        if (command == 0x11u) {
+            rac4_sound_stack(w[1]);
         }
         fprintf(stderr, "[debug] rac4 snd %#x%s bytes %d words %#x %#x %#x %#x -> %s %#x\n", command, is_sync ? " sync" : "", bytes,
                 w[0], w[1], w[2], w[3], handled ? "reply" : "REJECTED", handled ? *reply_out : 0u);
