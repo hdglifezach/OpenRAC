@@ -1772,8 +1772,14 @@ class Translator:
 
     def _reads_after(self, at: int, reg: int, fpu: bool) -> bool:
         """Whether the code after the call at `at` reads `reg` ($f`reg` with fpu) before it writes it
-        or leaves the straight line (_reads_f0_after's walk, for either register file)."""
-        for a in range(at + 8, at + 8 + 4 * 64, 4):
+        (_reads_f0_after's walk, for either register file): on through an unconditional branch to its
+        target, and a `jr $ra` reads it when this function's own result is in it ($v0 for an integer,
+        $f0 for a float). Stopping at the first branch missed `jal getter; b epilogue; ... jr $ra`, the
+        shape 223d8e73e fixed for calls through a code address, where a direct call's callee with an
+        integer signature kept dropping a float result."""
+        a, steps = at + 8, 0
+        while steps < 64:
+            steps += 1
             ins = self.at(a)
             if ins is None or a not in self.reach:
                 return False
@@ -1781,8 +1787,30 @@ class Translator:
             reads, writes = (rf, wf) if fpu else (rg, wg)
             if reg in reads:
                 return True
-            if reg in writes or is_control(ins):
+            if reg in writes:
                 return False
+            if is_control(ins) and not fpu:
+                return False  # $v0 past a branch: the void-value family's (voidrule's) to judge, not this walk
+            if is_control(ins):
+                slot = self.at(a + 4)
+                if slot is not None:
+                    srg, swg, srf, swf = rw(slot)
+                    sreads, swrites = (srf, swf) if fpu else (srg, swg)
+                    if reg in sreads:
+                        return True
+                    if reg in swrites:
+                        return False
+                if ins.op == "jr" and ins.rs == 31:
+                    sig = getattr(self, "sig", None)
+                    if sig is None:
+                        return False
+                    own = canon(sig.ret, self.program.typedefs)
+                    return own == "float" if fpu else (reg == 2 and own not in ("void", "float"))
+                if ins.op == "j" or (ins.op == "beq" and ins.rs == ins.rt):
+                    a = ins.target
+                    continue
+                return False
+            a += 4
         return False
 
     def _check_result(self, target: int, name: str | None, at: int) -> None:
