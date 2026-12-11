@@ -38,6 +38,7 @@
 #include "mod_scripts.h"
 #include "mod_touch.h"
 #include "openrac/game_host.h"
+#include "openrac/ee.h"
 #include "openrac/guest.h"
 #include "openrac/memory.h"
 #include "openrac/openrac_mod.h"
@@ -2084,13 +2085,13 @@ struct DebugStateHeader {
     std::uint32_t version;
     std::int32_t overlay;    // the level whose program was loaded
     std::uint32_t boundary;  // which tick boundary: 0 sceGsSyncV's, 1 the one a VIF1 send makes
-    std::uint32_t reserved;
+    std::uint32_t vu0_size;  // sizeof(openrac_vu0_state): VU0's registers follow the header
     std::uint64_t frame;     // the game's tick
     std::uint64_t payload;   // the snapshot's bytes after this header
 };
 
 constexpr char kDebugStateMagic[8] = {'O', 'R', 'A', 'C', 'T', 'S', 'T', '1'};
-constexpr std::uint32_t kDebugStateVersion = 1;
+constexpr std::uint32_t kDebugStateVersion = 2;
 
 void debug_save(
     const Host* host, std::uint32_t tick, std::uint32_t boundary, const std::string& file
@@ -2109,13 +2110,24 @@ void debug_save(
     header.boundary = boundary;
     header.frame = tick;
     header.payload = size;
+    header.vu0_size = sizeof(openrac_vu0);
     std::ofstream out(fs::path(file), std::ios::binary | std::ios::trunc);
     out.write(reinterpret_cast<const char*>(&header), sizeof(header));
+    // VU0's registers are host state (ee.h), not guest memory, and the game's macro-mode code reads
+    // values a previous tick left in them.
+    out.write(reinterpret_cast<const char*>(&openrac_vu0), sizeof(openrac_vu0));
     out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(size));
     out.close();
     if (!out) {
         log::error("OPENRAC_SAVESTATE_SAVE: cannot write {}", file);
         return;
+    }
+    // The saving run then restores what it saved, as a load does (sounds cut and rebuilt from the
+    // saved banks, the renderer rebuilt, VU0 as saved): sounds playing are not in the state, so
+    // without this the run that saved and the runs that load it would part at the first sound the
+    // game asks about. With it the saving run is the reference the loads repeat tick for tick.
+    if (snapshot_load_of(host, bytes.data(), size) != 0) {
+        log::error("OPENRAC_SAVESTATE_SAVE: the saving run could not restore its own state");
     }
     log::info(
         "savestate: saved tick {} (level {}, boundary {}) to {} ({} MB, {:.0f} ms)",
@@ -2183,6 +2195,7 @@ void debug_savestates(std::uint32_t tick, std::uint32_t boundary) {
     static long long load_at = -1;
     static std::vector<std::uint8_t> state;
     static DebugStateHeader header{};
+    static openrac_vu0_state vu0{};
     static bool read = false;
     if (!read) {
         read = true;
@@ -2196,7 +2209,9 @@ void debug_savestates(std::uint32_t tick, std::uint32_t boundary) {
         std::ifstream in(fs::path(load_file), std::ios::binary);
         in.read(reinterpret_cast<char*>(&header), sizeof(header));
         if (!in || std::memcmp(header.magic, kDebugStateMagic, sizeof(header.magic)) != 0
-            || header.version != kDebugStateVersion || header.payload != snapshot_size_of(host)) {
+            || header.version != kDebugStateVersion || header.payload != snapshot_size_of(host)
+            || header.vu0_size != sizeof(vu0)
+            || !in.read(reinterpret_cast<char*>(&vu0), sizeof(vu0))) {
             log::error(
                 "OPENRAC_SAVESTATE_LOAD: {} is not a save state of this build ({} bytes wanted)",
                 load_file,
@@ -2238,6 +2253,7 @@ void debug_savestates(std::uint32_t tick, std::uint32_t boundary) {
         );
         std::exit(5);
     }
+    openrac_vu0 = vu0;
     log::info(
         "savestate: restored tick {} of level {} at tick {} ({:.0f} ms)",
         header.frame,
