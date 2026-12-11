@@ -14,7 +14,10 @@ It covers all six games: Ratchet & Clank (PAL and NTSC-U, and PAL v1.00 and
 Japan's disc, which it finds but cannot play yet), Going Commando, Up
 Your Arsenal, Deadlocked, Size Matters and Secret Agent Clank. Ratchet &
 Clank (PAL v2.00 and NTSC-U) and Going Commando (USA v1.01, USA v2.00 and
-Europe's) are playable today. The others can be browsed, and set
+Europe's) are playable today; Up Your Arsenal and Deadlocked (NTSC-U) play
+as early ports from a checkout: set up from the disc, get the levels ready,
+build the game, Play (Deadlocked: `launcher/actions.json` `rac4/ntsc`, with
+its keyboard and mouse on the Mods tab). The others can be browsed, and set
 up, built and checked where their projects support it. Each game's Play
 button says what is still missing.
 
@@ -257,7 +260,8 @@ playable; Up Your Arsenal and Deadlocked (NTSC-U) are early access. Their
 levels open in OpenRAC Editor and **Models and textures** works, but level edits are
 not packed back yet. Their packs wait in Your mods
 ([OpenRAC Editor's guide](https://github.com/OpenRAC/OpenRAC-Editor/blob/main/docs/LEVEL_EDITOR.md)). Up
-Your Arsenal and Deadlocked are not playable yet. Going Commando's decompilation
+Your Arsenal and Deadlocked play their first levels, with a warning before
+Play; their packs do not load into them yet. Going Commando's decompilation
 is whole, so every installer carries its three programs built as Ratchet &
 Clank's are: pick the disc, get the levels ready, Play. Nothing is built on
 your computer.
