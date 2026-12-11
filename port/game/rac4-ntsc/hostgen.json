@@ -12,6 +12,7 @@
   "folded_wrappers": "tables/variant_callees.tsv",
   "place_kinds_as_levels": ["main", "frontbin"],
   "places_are_functions": true,
+  "entries": {"func_L01_004FD490": "0x10"},
   "level_unit_dirs": ["overlays/"],
   "call_copies": "tables/call_copies.tsv",
   "data_copies": "tables/data_copies.tsv",
