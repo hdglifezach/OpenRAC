@@ -147,6 +147,9 @@ struct Host {
     int (*savestate_extra_save)(void* out, std::size_t size) = nullptr;
     int (*savestate_extra_load)(const void* in, std::size_t size) = nullptr;
     void (*prepare_cold_savestate)(int overlay) = nullptr;
+    // Window frames since the player got control, -1 before it or without a window (frontend.h,
+    // since_control): when a test save state may be restored (OPENRAC_SAVESTATE_LOAD).
+    std::int64_t (*since_control)(void) = nullptr;
     // The game's play (interface 1.8, game_host.h; null: none, and the play calls say so) and the
     // memory card's folder its saves are in (openrac_game_card_dir).
     const openrac_game_play* play = nullptr;
@@ -259,7 +262,9 @@ inline void frame() {
 
 // Called after the game's vertical-blank handlers. Snapshot APIs are valid only while these
 // callbacks run.
-void tick_boundary(std::uint32_t tick);
+// `boundary`: 0 after sceGsSyncV, 1 the blank a VIF1 send makes (game_host.cpp). Also where the
+// test save states of OPENRAC_SAVESTATE_SAVE / OPENRAC_SAVESTATE_LOAD are written and restored.
+void tick_boundary(std::uint32_t tick, std::uint32_t boundary = 0);
 
 // The mods' tabs in OpenRAC's menu (developer_menu).
 const std::vector<DeveloperMenu>& developer_menus();

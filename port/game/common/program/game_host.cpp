@@ -254,9 +254,13 @@ int openrac_game_vsync(void) {
     return c_boundary::call("openrac_game_vsync", 0, [&]() -> int { return end_game_tick(); });
 }
 
+// 1 while the blank a VIF1 send makes runs its boundary (openrac_game_dma_send), else 0: a test save
+// state is restored at the same kind of boundary it was saved at (mods.cpp, debug_savestates).
+static std::uint32_t g_boundary_kind = 0;
+
 void openrac_game_tick_boundary(void) {
     c_boundary::call("openrac_game_tick_boundary", [&] {
-        mods::tick_boundary(static_cast<std::uint32_t>(g_frame));
+        mods::tick_boundary(static_cast<std::uint32_t>(g_frame), g_boundary_kind);
     });
 }
 
@@ -273,7 +277,9 @@ void openrac_game_dma_send(gaddr channel, gaddr tag) {
                 openrac_game_vsync();
                 g_send_within_picture = false;
                 openrac_game_run_vsync_handlers();
+                g_boundary_kind = 1;
                 openrac_game_tick_boundary();
+                g_boundary_kind = 0;
             }
 
             // The frame's list. What goes to VIF0 (Going Commando's VU0 programs, which it sends in

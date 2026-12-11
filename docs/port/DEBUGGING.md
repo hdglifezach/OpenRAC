@@ -249,6 +249,17 @@ OPENRAC_TELEPORT=30:120:85:40 OPENRAC_SKIP_SCENES=1 OPENRAC_STATE_DUMP=state.jso
   its pad. A `w FRAMES` line after a point waits there that many frames with the stick left alone
   (a fight, a scene), however far the hero is pushed meanwhile. The file's format is at the top of
   [record.cpp](../../port/game/common/frontend/record.cpp); a walk needs only its `p` lines.
+- **A test save state** (start a test at a bug's moment instead of replaying minutes of play):
+  `OPENRAC_SAVESTATE_SAVE=FRAME:FILE` writes the running game to FILE at the tick boundary of game
+  frame FRAME (about 58 MB: guest memory, allocation maps, IOP, interrupt and sound state, the tick
+  state; the snapshot the RAC1 save-state mod uses, [speedrun/SAVESTATES.md](speedrun/SAVESTATES.md)).
+  `OPENRAC_SAVESTATE_LOAD=FILE` restores it once the run has booted into the same level and has
+  control (for Deadlocked `OPENRAC_RAC4_NEXT=100:LEVEL`, the level the save line names); the game
+  then goes on from FRAME, with the frame counters, `OPENRAC_WATCH` and `OPENRAC_PRESS` frames as in
+  the run that saved. `FILE@FRAME` restores at that frame instead. Only the build that wrote a
+  state takes it. The host's stack is not saved, so a state is restored where the same level's loop
+  runs; the renderer is rebuilt from the restored memory, sounds and music stop and start again from
+  the game's next requests. Test and debugging use only.
 - **What stops the game**: `OPENRAC_STUCK=SECONDS[:FRAMES]` ends a run with a crash report, whose
   backtrace names the function, when no vertical blank comes for SECONDS, or FRAMES frames pass with
   no control and no new level. `OPENRAC_SOFT_FAULTS=1` keeps a run going past game memory that is not
@@ -464,6 +475,8 @@ These variables are read by `openrac-<game>` at run time. Unless said otherwise,
 | `OPENRAC_SOFT_FAULTS` | `1` | An access to game memory that is not mapped opens the page for the tick instead of ending the program, and `OPENRAC_REACH`'s file counts it by page and function. POSIX. | `port/runtime/crash.cpp` |
 | `OPENRAC_RECORD` | `FILE` | Writes the run's pad and the hero's path ([record.cpp](../../port/game/common/frontend/record.cpp)). | `port/game/common/frontend/record.cpp` |
 | `OPENRAC_REPLAY` | `FILE` | Plays the pad of a file `OPENRAC_RECORD` wrote, at the same frames. | `port/game/common/frontend/record.cpp` |
+| `OPENRAC_SAVESTATE_SAVE` | `FRAME:FILE,...` | Writes a test save state of the running game to FILE at the first tick boundary from game frame FRAME (each entry once). Test and debugging use; only the same build loads it. | `port/game/common/mods.cpp` |
+| `OPENRAC_SAVESTATE_LOAD` | `FILE[@FRAME]` | Restores a state `OPENRAC_SAVESTATE_SAVE` wrote, once: at the first tick boundary where the level it was saved in runs and the player has control (boot the run into that level), or at FRAME. A state of another build is refused (exit code 5). | `port/game/common/mods.cpp` |
 | `OPENRAC_CLOCK` | `YYYY-MM-DD hh:mm:ss` | The time the game's clock (`sceCdReadClock`) reads, in place of the host's. Runs with `OPENRAC_RECORD` or `OPENRAC_REPLAY` read 2000-01-01 00:00:00 unless this is set, so two runs of the same pad hold the same memory (rac2 stamps `g_saveClock`, 0x1A7360, at each level load). | `port/game/common/lib/cdvd.c` |
 | `OPENRAC_WALK` | `FILE` | The hero walks through the `p` points of such a file, steering the left stick. | `port/game/common/frontend/record.cpp` |
 | `OPENRAC_HIDDEN` | any (set) | With `--window`: the window is made and drawn as always but never shown, so scripted runs open nothing on the screen and several can run at once. Screenshots still work. Without `--window` the game has no pad, terrain collision or disc movies, so it cannot be played by script. | `port/game/common/frontend.cpp` |

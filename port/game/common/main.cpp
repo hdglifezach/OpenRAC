@@ -570,6 +570,11 @@ void load_mods() {
     host.savestate_extra_size = openrac_game_snapshot_extra_size;
     host.savestate_extra_save = openrac_game_snapshot_extra_save;
     host.savestate_extra_load = openrac_game_snapshot_extra_load;
+#ifdef OPENRAC_FRONTEND
+    host.since_control = []() -> std::int64_t {
+        return program::g_window ? frontend::since_control() : -1;
+    };
+#endif
     host.prepare_cold_savestate = [](int overlay) {
         openrac_game_clear_level_programs();
         if (overlay >= 0) {
