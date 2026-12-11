@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "openrac/guest.h"
+#include "openrac/host_env.h"
 #include "openrac/game_host.h"
 #include "openrac/game_lib.h"
 #include "openrac/sound_engine.h"
@@ -196,7 +197,31 @@ static uint32_t rac4_word(const void *data, int i) {
     return w;
 }
 
+static int rac4_dispatch_command_inner(unsigned int command, int bytes, gaddr data, int is_sync, uint32_t *reply_out);
+
+/* OPENRAC_SOUND_LOG (as lib/snd.c): every command the game sends, its first words and the answer, on stderr. */
+static int rac4_sound_log(void) {
+    static int on = -1;
+    if (on < 0) {
+        on = openrac_env_string("OPENRAC_SOUND_LOG") != NULL;
+    }
+    return on;
+}
+
 static int rac4_dispatch_command(unsigned int command, int bytes, gaddr data, int is_sync, uint32_t *reply_out) {
+    const int handled = rac4_dispatch_command_inner(command, bytes, data, is_sync, reply_out);
+    if (rac4_sound_log()) {
+        uint32_t w[4] = {0, 0, 0, 0};
+        if (data != 0 && bytes > 0) {
+            memcpy(w, G(data), bytes < (int)sizeof w ? (size_t)bytes : sizeof w);
+        }
+        fprintf(stderr, "[debug] rac4 snd %#x%s bytes %d words %#x %#x %#x %#x -> %s %#x\n", command, is_sync ? " sync" : "", bytes,
+                w[0], w[1], w[2], w[3], handled ? "reply" : "REJECTED", handled ? *reply_out : 0u);
+    }
+    return handled;
+}
+
+static int rac4_dispatch_command_inner(unsigned int command, int bytes, gaddr data, int is_sync, uint32_t *reply_out) {
     if (bytes < 0 || bytes > 0xFFC || (bytes != 0 && data == 0)) {
         return 0;
     }
