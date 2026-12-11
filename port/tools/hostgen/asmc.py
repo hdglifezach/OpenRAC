@@ -1691,6 +1691,12 @@ class Translator:
             return pre + [f"{call};"] + post
         if ret == "float":
             return pre + [f"f0 = {call};"] + post
+        if ret in QUAD:
+            # A C definition that returns a whole 128-bit vector (a decompiled getter: Deadlocked's L01_0045B2F8, a pod's
+            # muzzle position): both halves of $v0. The integer result below keeps 32 bits, the vector's x alone, so the pods'
+            # ballistic aim saw a target 850 units away and their shots flew straight up and never came down.
+            return pre + [f"{{ unsigned __int128 wq_ = (unsigned __int128)({call}); r2 = (openrac_u64)wq_; "
+                          f"h2 = (openrac_u64)(wq_ >> 64); }}"] + post
         if ret in WIDE:
             return pre + [f"r2 = (openrac_u64)({call});"] + post
         if ret == "double":
