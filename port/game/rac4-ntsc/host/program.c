@@ -62,9 +62,34 @@ static int loading_flight(void) {
     return rac4_loading_active() ? 0 : -1;
 }
 
+/* The hero, for OPENRAC_WALK, OPENRAC_RECORD and the camera tools (frontend/record.cpp): his place and
+ * turn and the player's state, from the player's block. Level 1 (the station and the Battledome) keeps
+ * its place at 0x2302E0, its turn (x, y, yaw) at 0x369010 and its state at 0x2304D0; Catacrom IV's block
+ * lies 0x3480 lower. A level whose block is not known says no hero. */
+#define HERO_POSITION 0x002302E0u
+#define HERO_ROTATION 0x00369010u
+#define HERO_STATE 0x002304D0u
+#define CATACROM_BLOCK 0x3480u
+
+static int hero(float position[3], float rotation[3], int32_t* state) {
+    int32_t level;
+    uint32_t lower = 0;
+    memcpy(&level, G(CURRENT_LEVEL), sizeof level);
+    if (level == 2) {
+        lower = CATACROM_BLOCK;
+    } else if (level != 1) {
+        return 0;
+    }
+    memcpy(position, G(HERO_POSITION - lower), 3 * sizeof(float));
+    memcpy(rotation, G(HERO_ROTATION - lower), 3 * sizeof(float));
+    memcpy(state, G(HERO_STATE - lower), sizeof *state);
+    return 1;
+}
+
 void rac4_install_front_end(void) {
     openrac_game_front_end = &front_end;
     openrac_game_flight = loading_flight;
+    openrac_game_hero = hero;
     rac4_loading_install();
 }
 
