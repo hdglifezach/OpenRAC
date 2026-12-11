@@ -46,6 +46,7 @@ set(OPENRAC_PARITY   "${CMAKE_CURRENT_LIST_DIR}/../tools/versionmap/parity.py")
 set(OPENRAC_GAME_DIR "${CMAKE_CURRENT_LIST_DIR}/../game")
 set(OPENRAC_REPO_DIR "${CMAKE_CURRENT_LIST_DIR}/../..")
 set(OPENRAC_HOSTGEN_KEY "${CMAKE_CURRENT_LIST_DIR}/hostgen_configure_key.py")
+option(OPENRAC_HOSTGEN_ALWAYS_CHECK "Run hostgen on every build; it rewrites nothing when its inputs are unchanged" ON)
 
 # hostgen's listing of what it writes for `config`, into `listing_var` (status into `status_var`),
 # and the configure key (hostgen_configure_key.py): configuring follows the key, not hostgen.json.
@@ -364,6 +365,18 @@ function(openrac_add_game config)
 
   set(configure_keys "${configure_key}")
   openrac_hostgen_configure_key_rule("${config}" "${gen}" "${configure_key}" ${inputs} ${tool} ${tables})
+  # hostgen runs on every build and judges itself whether what it reads changed (inputs.sha256:
+  # the files' contents, the level dumps and the disc by size and time), which Ninja's times
+  # cannot: a dump or a table copied in with its old time (robocopy keeps them) is not newer than
+  # the stamp, and a file the cmake lists miss (a dump of a level, a new table) is not followed at
+  # all. Unchanged, the check takes seconds and rewrites nothing, so nothing compiles again.
+  set(always "${gen}/hostgen.check")
+  if(OPENRAC_HOSTGEN_ALWAYS_CHECK)
+    add_custom_command(OUTPUT "${always}" COMMAND "${CMAKE_COMMAND}" -E true VERBATIM)
+    set_source_files_properties("${always}" PROPERTIES SYMBOLIC TRUE)
+  else()
+    set(always "")
+  endif()
   add_custom_command(
     OUTPUT "${gen}/hostgen.stamp"
     BYPRODUCTS ${outputs}
@@ -373,7 +386,7 @@ function(openrac_add_game config)
     COMMAND "${Python3_EXECUTABLE}" "${OPENRAC_HOSTGEN}" --game "${config}"
             --source "${game_source}" --out "${gen}" --quiet ${asm_args}
     COMMAND "${CMAKE_COMMAND}" -E touch "${gen}/hostgen.stamp"
-    DEPENDS ${inputs} ${tool} ${tables} ${hand_inputs} ${parity_inputs}
+    DEPENDS ${inputs} ${tool} ${tables} ${hand_inputs} ${parity_inputs} ${always}
     COMMENT "hostgen: ${id} from ${game_source}"
     JOB_POOL openrac_hostgen
     VERBATIM)
@@ -415,7 +428,7 @@ function(openrac_add_game config)
         COMMAND "${Python3_EXECUTABLE}" "${OPENRAC_HOSTGEN}" --game "${exe_config}"
                 --source "${game_source}" --out "${exe_gen}" --quiet ${asm_args}
         COMMAND "${CMAKE_COMMAND}" -E touch "${exe_gen}/hostgen.stamp"
-        DEPENDS ${inputs} ${tool} ${exe_tables} "${OPENRAC_GAME_DIR}/common/libraries.tsv"
+        DEPENDS ${inputs} ${tool} ${exe_tables} "${OPENRAC_GAME_DIR}/common/libraries.tsv" ${always}
         COMMENT "hostgen: ${id}'s ${exe_name} from ${game_source}"
         JOB_POOL openrac_hostgen
         VERBATIM)
