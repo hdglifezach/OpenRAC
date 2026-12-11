@@ -4667,3 +4667,23 @@ func_L41_0050E2E8	a2,a3
 func_L41_0053E210	a0
 func_L41_005B4160	a3
 func_L41_00613ED0	a0,a2,a3
+# Level 0's copies of executable functions that return a whole 128-bit $v0 (the same retail code as the named
+# function, translated under its own L00 name, so the executable's row did not reach it). func_L00_00704208 was a
+# candidate but its retail code returns an int (sra/sll into $v0 before jr $ra), so it is not listed. name	v0
+func_L00_005769E8	v0
+func_L00_0057A528	v0
+func_L00_00589040	v0
+func_L00_0059C860	v0
+func_L00_0059C8B0	v0
+func_L00_0059D9A8	v0
+func_L00_0059E578	v0
+func_L00_005BCBF0	v0
+func_L00_005BCCA8	v0
+func_L00_00605A28	v0
+func_L00_00605A50	v0
+func_L00_00605A98	v0
+func_L00_0060C6E0	v0
+func_L00_0067FD70	v0
+func_L00_00695190	v0
+func_L00_00695898	v0
+func_L00_007037C0	v0
