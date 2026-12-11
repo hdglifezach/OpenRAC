@@ -1487,10 +1487,10 @@ class Translator:
             sym = p.canonical(name)
             if sym in p.functions:
                 return sym
-        for place in ((self.home, target), (-1, target)):
-            sym = getattr(p, "by_place", {}).get(place)
-            if sym is not None:
-                return _canon(sym)
+        by_place = getattr(p, "by_place", {})
+        sym = by_place.get((self.home, target))
+        if sym is not None:
+            return _canon(sym)
         # Every function's places, once a program: a level's code calls thousands of places no
         # name states (rac3-pal's levels), and asking each function for each call took hours.
         places = getattr(p, "_callee_places", None)
@@ -1502,6 +1502,15 @@ class Translator:
             p._callee_places = places
             p._callee_places_count = len(p.functions)
         sym = places.get((self.home, target))
+        if sym is None and self.home >= 0:
+            # Above the level's text base the executable's own functions are not there: the level's
+            # code overlays them, and its copy of a boot function sits at an address that another
+            # boot function has in the executable (Sarathos: a jal 0x544548 is set_state, the level's
+            # copy of func_00473A88, not the executable's 3796-byte func_00544548). The level's place
+            # counts before the executable's, which only the code below the overlay still has.
+            sym = by_place.get((-1, target))
+            if sym is not None:
+                return _canon(sym)
         if sym is None:
             # A jal to the nops that pad the end of the function before (a local label of its
             # file, so no name): the function the catalogue starts after them. Deadlocked's func_L00_0058FCE0
