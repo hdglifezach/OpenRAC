@@ -4688,3 +4688,9 @@ func_L00_0067FD70	v0
 func_L00_00695190	v0
 func_L00_00695898	v0
 func_L00_007037C0	v0
+# Pass-through wrappers that return the whole 128-bit $v0 of the quad function they call (lq a0+0x10, jal, jr ra; lostfound lane,
+# 2026-12-11). They are returns_64 (hostgen.json), which kept only the low 64 bits and not openrac_guest_quad_result, so the caller's sq
+# wrote x and a stale y/z/w: Valix's hover platforms class 9355 (func_L07_0053EFC0 -> 0053AB58) sat at (x, 0, -0), the pit after the
+# second grind cable in Lost and Found had no platforms. name	v0
+func_L01_0059F420	v0
+func_L01_0059F500	v0
