@@ -1002,6 +1002,20 @@ bool event(const SDL_Event& e) {
     if (s.photo.on && !s.menu_open && (photo_gallery_event(e) || photo_mode_event(e))) {
         return true;
     }
+    // Play-tests (OPENRAC_SAVESTATE_HOTKEY_DIR): F8 with no modifier keys saves a test state of
+    // this moment for the team, before Faster (F8 too, and nothing at full speed) would take it.
+    if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F8
+        && (e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_SHIFT | SDL_KMOD_GUI)) == 0
+        && mods::hotkey_savestate_enabled()) {
+        mods::request_hotkey_savestate();
+        notify({
+            .id = "hotkey_savestate",
+            .title = "Saving the game's state...",
+            .tone = Tone::Info,
+            .seconds = 3.0,
+        });
+        return true;
+    }
     if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
         using shortcuts::hit;
         using SId = shortcuts::Id;
@@ -1398,6 +1412,16 @@ void draw(const Shown& shown) {
         s.wireframe_set = false;
     }
     stats::lap("present");
+    // The state F8 asked for (OPENRAC_SAVESTATE_HOTKEY_DIR), written at a tick boundary since.
+    if (const mods::HotkeySavestateResult saved = mods::take_hotkey_savestate_result(); saved.done) {
+        notify({
+            .id = "hotkey_savestate",
+            .title = saved.ok ? "State saved for the team" : "The state could not be saved",
+            .text = saved.file.substr(saved.file.find_last_of("/\\") + 1),
+            .tone = saved.ok ? Tone::Done : Tone::Error,
+            .seconds = saved.ok ? 4.0 : 8.0,
+        });
+    }
     if (!needs_present(shown.window, nullptr) || shown.window == nullptr
         || !initialise(shown.window)) {
         s.drew_last_frame = false;

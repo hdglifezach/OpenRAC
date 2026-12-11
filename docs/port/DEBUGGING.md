@@ -269,6 +269,10 @@ OPENRAC_TELEPORT=30:120:85:40 OPENRAC_SKIP_SCENES=1 OPENRAC_STATE_DUMP=state.jso
   so the saving run restores its own state right after writing it: from FRAME on, the saving run and
   every run that loads the state go on alike (Deadlocked, 400 frames compared: hero, level, mode and
   all of RAM but two words the same each frame). Test and debugging use only.
+  `OPENRAC_SAVESTATE_HOTKEY_DIR=DIR` (play-tests: the moment a player is stuck): F8, with no modifier
+  keys, writes the same kind of state to `DIR/hotkey_f<FRAME>.state` at the next tick boundary, logs
+  `savestate saved: FILE ...` and shows a card; F8 is Faster's key otherwise. The owner's play-test
+  launcher sets it to the session folder's `savestates`.
 - **What stops the game**: `OPENRAC_STUCK=SECONDS[:FRAMES]` ends a run with a crash report, whose
   backtrace names the function, when no vertical blank comes for SECONDS, or FRAMES frames pass with
   no control and no new level. `OPENRAC_SOFT_FAULTS=1` keeps a run going past game memory that is not
@@ -485,6 +489,7 @@ These variables are read by `openrac-<game>` at run time. Unless said otherwise,
 | `OPENRAC_RECORD` | `FILE` | Writes the run's pad and the hero's path ([record.cpp](../../port/game/common/frontend/record.cpp)). | `port/game/common/frontend/record.cpp` |
 | `OPENRAC_REPLAY` | `FILE` | Plays the pad of a file `OPENRAC_RECORD` wrote, at the same frames. | `port/game/common/frontend/record.cpp` |
 | `OPENRAC_SAVESTATE_SAVE` | `FRAME:FILE,...` | Writes a test save state of the running game to FILE at the first tick boundary from game frame FRAME (each entry once), then restores it in the same run, so the run goes on as a load of it will. Test and debugging use; only the same build loads it. | `port/game/common/mods.cpp` |
+| `OPENRAC_SAVESTATE_HOTKEY_DIR` | `DIR` | F8 (no modifier keys) writes a test save state of the running game to `DIR/hotkey_f<FRAME>.state` at the next tick boundary, logs `savestate saved: FILE` and shows a card; play-tests use it to keep the moment a player is stuck. Default off. | `port/game/common/mods.cpp` |
 | `OPENRAC_SAVESTATE_LOAD` | `FILE[@FRAME]` | Restores a state `OPENRAC_SAVESTATE_SAVE` wrote, once: at the first tick boundary where the level it was saved in runs and the player has control (boot the run into that level), or at FRAME. A state of another build is refused (exit code 5). | `port/game/common/mods.cpp` |
 | `OPENRAC_CLOCK` | `YYYY-MM-DD hh:mm:ss` | The time the game's clock (`sceCdReadClock`) reads, in place of the host's. Runs with `OPENRAC_RECORD` or `OPENRAC_REPLAY` read 2000-01-01 00:00:00 unless this is set, so two runs of the same pad hold the same memory (rac2 stamps `g_saveClock`, 0x1A7360, at each level load). | `port/game/common/lib/cdvd.c` |
 | `OPENRAC_WALK` | `FILE` | The hero walks through the `p` points of such a file, steering the left stick. | `port/game/common/frontend/record.cpp` |

@@ -266,6 +266,18 @@ inline void frame() {
 // test save states of OPENRAC_SAVESTATE_SAVE / OPENRAC_SAVESTATE_LOAD are written and restored.
 void tick_boundary(std::uint32_t tick, std::uint32_t boundary = 0);
 
+// OPENRAC_SAVESTATE_HOTKEY_DIR=DIR (play-tests): a key (F8) asks for a test save state of the
+// running game, written at the next tick boundary to DIR/hotkey_f<FRAME>.state.
+bool hotkey_savestate_enabled();
+void request_hotkey_savestate();
+// The line to show once a requested state was written (or failed), once; empty otherwise.
+struct HotkeySavestateResult {
+    bool done = false;
+    bool ok = false;
+    std::string file{};
+};
+HotkeySavestateResult take_hotkey_savestate_result();
+
 // The mods' tabs in OpenRAC's menu (developer_menu).
 const std::vector<DeveloperMenu>& developer_menus();
 void queue_developer_menu_action(openrac_mod* mod, std::uint32_t action);

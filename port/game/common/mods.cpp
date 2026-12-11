@@ -19,6 +19,7 @@
 #include <fstream>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <sstream>
 #include <string_view>
@@ -2093,7 +2094,7 @@ struct DebugStateHeader {
 constexpr char kDebugStateMagic[8] = {'O', 'R', 'A', 'C', 'T', 'S', 'T', '1'};
 constexpr std::uint32_t kDebugStateVersion = 2;
 
-void debug_save(
+bool debug_save(
     const Host* host, std::uint32_t tick, std::uint32_t boundary, const std::string& file
 ) {
     const auto started = std::chrono::steady_clock::now();
@@ -2101,7 +2102,7 @@ void debug_save(
     std::vector<std::uint8_t> bytes(size);
     if (size == 0 || snapshot_save_of(host, bytes.data(), size) != 0) {
         log::error("OPENRAC_SAVESTATE_SAVE: the snapshot at tick {} failed", tick);
-        return;
+        return false;
     }
     DebugStateHeader header{};
     std::memcpy(header.magic, kDebugStateMagic, sizeof(header.magic));
@@ -2120,7 +2121,7 @@ void debug_save(
     out.close();
     if (!out) {
         log::error("OPENRAC_SAVESTATE_SAVE: cannot write {}", file);
-        return;
+        return false;
     }
     // The saving run then restores what it saved, as a load does (sounds cut and rebuilt from the
     // saved banks, the renderer rebuilt, VU0 as saved): sounds playing are not in the state, so
@@ -2139,6 +2140,44 @@ void debug_save(
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started)
             .count()
     );
+    return true;
+}
+
+// OPENRAC_SAVESTATE_HOTKEY_DIR: a press asks (the window's thread), the next tick boundary writes.
+std::atomic<bool> g_hotkey_save_wanted{false};
+std::mutex g_hotkey_result_lock;
+HotkeySavestateResult g_hotkey_result;
+
+std::optional<std::string> hotkey_dir() {
+    static const std::optional<std::string> dir = [] {
+        const std::optional<std::string_view> v = env::value(env::Var::SavestateHotkeyDir);
+        return v && !v->empty() ? std::optional<std::string>(std::string(*v)) : std::nullopt;
+    }();
+    return dir;
+}
+
+void hotkey_savestate(const Host* host, std::uint32_t tick, std::uint32_t boundary) {
+    const std::optional<std::string> dir = hotkey_dir();
+    if (!dir || !g_hotkey_save_wanted.exchange(false)) {
+        return;
+    }
+    std::error_code ec;
+    fs::create_directories(fs::path(*dir), ec);
+    const std::string file = (fs::path(*dir) / std::format("hotkey_f{}.state", tick)).string();
+    const bool ok = debug_save(host, tick, boundary, file);
+    if (ok) {
+        log::info(
+            "savestate saved: {} (F8 at frame {}, level {}; load: OPENRAC_SAVESTATE_LOAD={})",
+            file,
+            tick,
+            host->loaded_level(),
+            file
+        );
+    } else {
+        log::error("savestate: F8 at frame {} could not write {}", tick, file);
+    }
+    const std::lock_guard<std::mutex> lock(g_hotkey_result_lock);
+    g_hotkey_result = HotkeySavestateResult{.done = true, .ok = ok, .file = file};
 }
 
 // OPENRAC_SAVESTATE_SAVE=FRAME:FILE,...: the list, each entry written once.
@@ -2181,6 +2220,7 @@ void debug_savestates(std::uint32_t tick, std::uint32_t boundary) {
             ++it;
         }
     }
+    hotkey_savestate(host, tick, boundary);
 
     // OPENRAC_SAVESTATE_LOAD=FILE[@FRAME]: restored once. Without @FRAME, at the first boundary of
     // the same kind where the same level's program runs and the player has control: the run booted
@@ -2266,6 +2306,21 @@ void debug_savestates(std::uint32_t tick, std::uint32_t boundary) {
 }
 
 }  // namespace
+
+bool hotkey_savestate_enabled() {
+    return hotkey_dir().has_value();
+}
+
+void request_hotkey_savestate() {
+    if (hotkey_savestate_enabled()) {
+        g_hotkey_save_wanted = true;
+    }
+}
+
+HotkeySavestateResult take_hotkey_savestate_result() {
+    const std::lock_guard<std::mutex> lock(g_hotkey_result_lock);
+    return std::exchange(g_hotkey_result, HotkeySavestateResult{});
+}
 
 void tick_boundary(std::uint32_t tick, std::uint32_t boundary) {
     debug_savestates(tick, boundary);
