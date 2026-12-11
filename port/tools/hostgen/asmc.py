@@ -1000,7 +1000,11 @@ class Translator:
         # bare `extern void f(void)` a callback table's file writes (004E3F40's {win, lose} of the
         # Battledome objective, 0x004E4500), and that a C table holds (data_refs), returns what
         # its code leaves in $v0 (or else $f0) at its jr $ra: the caller's jalr reads it.
-        if (self.void_table_results and f.unit is None and f.declared and f.symbol in self.program.data_refs
+        # f.unit is "<asm>" once a first round has translated it: the signature check's later rounds
+        # (asm.params_from_code) ask again, after fit_declarations put the void declaration back, and
+        # the rule must answer the same (since 9e4f49c69 the 10 callbacks turned void again - Valix's
+        # objective win/lose pair 004AE578 / 004AE5F8 - and no challenge there could be won).
+        if (self.void_table_results and f.unit in (None, "<asm>") and f.declared and f.symbol in self.program.data_refs
                 and canon(sig.ret, self.program.typedefs) == "void"
                 and all(canon(d.ret, self.program.typedefs) == "void" and not d.params and not d.variadic
                         for d in f.declared)):

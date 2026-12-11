@@ -4233,6 +4233,28 @@ class FromAssembly(unittest.TestCase):
         self.assertEqual(self.last_report["c_argument_drops"], {})
         self.assertIn("void func_00100100(gaddr out, float pass_1, float pass_2)", self.last_generated)
 
+    def test_void_table_results_survive_params_from_codes_later_rounds(self):
+        # asm.void_table_results with asm.params_from_code: the later rounds ask each translated
+        # function's signature again (its unit "<asm>" by then) after fit_declarations put the
+        # table's `extern void f(void)` back; the rule must still give it its $v0 result (Valix's
+        # objective win/lose pair 004AE578 / 004AE5F8 turned void, and no challenge there was won).
+        functions = dict(self.HANDED_ON, func_00100200=(0x100200, """
+            jr $31
+            addiu $2, $0, 7
+        """))
+        c = self.HANDED_ON_C.replace("int test_main(void) {", """
+            extern void func_00100200(void);
+            void (*callbacks[])(void) = {func_00100200};
+            int test_main(void) {
+                test_print(((int (*)(void))func_00100200)());""").replace(
+            'INCLUDE_ASM("asm", func_00100000);', 'INCLUDE_ASM("asm", func_00100000);\nINCLUDE_ASM("asm", func_00100200);')
+        fixed = dict(ASM_CONFIG["asm"], signature_check=True, params_from_code=True, fit_declarations=True,
+                     void_table_results=True)
+        out = self.run_asm(c, functions, symbols={"func_00100000": 0x100000}, config=dict(ASM_CONFIG, asm=fixed))
+        self.assertEqual(self.last_report["params_from_code"], ["func_00100100: 0 integer, 2 float"])
+        self.assertIn("int func_00100200(void)", self.last_generated)
+        self.assertEqual(out, ["7", "5"])
+
     def test_stack_arguments_a_ninth_argument_read_from_the_callers_frame(self):
         # asm.stack_arguments: the levels' copy of frontbin's func_003910C0 (func_L01_00412C08)
         # reads a ninth argument from its caller's frame, above its own; declared with eight, its
