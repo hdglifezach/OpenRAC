@@ -1754,6 +1754,16 @@ class Translator:
             his = " ".join(f"openrac_guest_hi_args[{k}] = {self.H(r)};" for k, r in enumerate(ARG_REGS[:4]))
             before = f"{his} openrac_guest_hi_pending = 1;"
             after = "openrac_guest_hi_pending = 0;"
+            if self.quad_functions:
+                # The lower halves too (asm.quad_functions): a target's `int` parameters hold 32 bits of
+                # each register, so a vector's x sign-extended over its y: a negative x made y NaN, and
+                # Sarathos's beam and laser effects (func_L01_003CD310, its count) ran their draw loop
+                # to 0x7FFFFFFF vertices and off the packet buffer and the scratchpad. Only where the
+                # function itself holds an argument register's upper half (_assemble resolves these):
+                # the boot code's calls through code addresses, which hold none, would hand a quad
+                # function that runs inside them (a thread's entry) the caller's registers.
+                before += " /*QUADLO*/"
+                after += " /*QUADLO_END*/"
             return [before, "#if OPENRAC_REGS_THUNKS", *thunked, "#else", *cast, "#endif", after]
         return ["#if OPENRAC_REGS_THUNKS", *thunked, "#else", *cast, "#endif"]
 
@@ -2667,6 +2677,13 @@ class Translator:
             raise AsmUnsupported("it takes variable arguments")
         if f.symbol in p.wrap:
             proto = proto.replace(f" {cname(f.symbol)}(", f" {cname(f.symbol)}__game(", 1)
+        if any("/*QUADLO" in line for line in body):
+            # The calls through code addresses (indirect) hand on the arguments' lower halves as well
+            # when this function reads or writes an upper half of $a0-$a3 outside those hand-overs.
+            held = re.search(r"\bh[4-7]\b", re.sub(r"openrac_guest_hi_args\[\d\] = h\d;", "", "\n".join(body)))
+            los = " ".join(f"openrac_guest_quad_args[{k}] = {self.R(r)};" for k, r in enumerate(ARG_REGS[:4]))
+            body = [line.replace("/*QUADLO*/", f"{los} openrac_guest_quad_pending = 1;" if held else "")
+                    .replace("/*QUADLO_END*/", "openrac_guest_quad_pending = 0;" if held else "") for line in body]
         text = "\n".join(body)
         gprs = sorted({int(m) for m in re.findall(r"\br(\d+)\b", text)} | {29, 31})
         highs = sorted({int(m) for m in re.findall(r"\bh(\d+)\b", text)})
