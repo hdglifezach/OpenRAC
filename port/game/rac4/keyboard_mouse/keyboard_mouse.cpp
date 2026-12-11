@@ -52,6 +52,33 @@ float s_crank_angle = 0.0f;
 std::uint32_t s_tick = kNoTick;
 kbm::Capture s_capture;
 
+// Deadlocked's D-pad in play (openrac-mod.json, section "D-pad"; rac4 only). The bots' commands are
+// the pad's D-pad (Left: EMP blast, Down: regroup or revive, Right: hack, Up: a further command),
+// and the keyboard mod takes the keyboard from the port's own keys, so without keys of their own
+// those commands cannot be given. The arrows are free in play (in menus they are the
+// menu_* actions, which only count out of play), so they are the defaults.
+struct PadKey {
+    const char* key;       // the setting's key in openrac-mod.json
+    const char* fallback;  // its default, as the manifest's
+    std::uint16_t button;  // the pad button it presses
+};
+
+constexpr std::array<PadKey, 4> kPadKeys = {{
+    {"dpad_up", "ArrowUp", kbm::kUp},
+    {"dpad_down", "ArrowDown", kbm::kDown},
+    {"dpad_left", "ArrowLeft", kbm::kLeft},
+    {"dpad_right", "ArrowRight", kbm::kRight},
+}};
+
+// Pad key i's bit in the tick's held set, after the actions' own bits: the latch (a key held as the
+// game changes screen waits to be let go) then holds them back as it does an action's.
+constexpr kbm::ActionSet pad_bit(std::size_t i) {
+    return kbm::ActionSet{1} << (kbm::kActionCount + static_cast<int>(i));
+}
+static_assert(kbm::kActionCount + static_cast<int>(kPadKeys.size()) <= 64);
+
+std::array<kbm::Binds, kPadKeys.size()> s_pad_binds{};
+
 // Deadlocked defaults layered on top of the shared manifest defaults when the user has not
 // rebound QuickSelect: Q (and Right click) are Triangle - Quick Select and the game's "use"
 // (teleporters) - and Q no longer resets the camera; Aim (L1) stays unbound, since L1 was the
@@ -78,9 +105,51 @@ void apply_rac4_defaults(kbm::Settings& s) {
     }
 }
 
+// The D-pad keys' binds from their settings, warning of one that is also bound to an action of play
+// (it would press both).
+void read_pad_binds(openrac::Mod& mod) {
+    for (std::size_t i = 0; i < kPadKeys.size(); ++i) {
+        kbm::Binds& binds = s_pad_binds[i];
+        // A text that is not a valid bind list falls back to the key's default.
+        if (!kbm::parse_binds(kbm::text_setting(mod, kPadKeys[i].key), binds)) {
+            kbm::parse_binds(kPadKeys[i].fallback, binds);
+        }
+        for (int bind : binds) {
+            for (int a = 0; bind != 0 && a < kbm::kActionCount; ++a) {
+                const auto& action = s_set.binds.binds[static_cast<std::size_t>(a)];
+                if (kbm::kActions[static_cast<std::size_t>(a)].group == kbm::Group::Play
+                    && (action[0] == bind || action[1] == bind)) {
+                    mod.warn(
+                        std::string(openrac_bind_to_name(bind)) + " is bound to both "
+                        + kPadKeys[i].key + " and " + kbm::kActions[static_cast<std::size_t>(a)].key
+                        + ": it does both"
+                    );
+                }
+            }
+        }
+    }
+}
+
 void read_settings(openrac::Mod& mod) {
     s_set = kbm::read_settings(mod, kTicksPerSecond);
     apply_rac4_defaults(s_set);
+    read_pad_binds(mod);
+}
+
+// Whether one of a D-pad key's binds is held, or went down since the last tick. The same rule as
+// a play action's (kbm::bind_counts): the keyboard's always, the mouse's only in play with the
+// cursor captured, nothing while the port's overlay has the input.
+bool pad_key_active(const kbm::Binds& binds, const kbm::TickInput& t) {
+    if (t.in->overlay != 0) {
+        return false;
+    }
+    for (int bind : binds) {
+        if (bind != 0 && (!kbm::is_mouse(bind) || t.play)
+            && (openrac_bind_held(t.in, bind) || openrac_bind_pressed(t.in, bind))) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // Deadlocked's frontend (00_multiplayer_menu.elf) reports overlay <= 0 across title/menus;
@@ -135,6 +204,10 @@ std::uint16_t rac4_buttons_for(Context where, kbm::ActionSet held, const openrac
     set(any_key_active(s_set.binds.of(Action::MenuCircle), in), kbm::kCircle);  // E = interact
     set(on(Action::Map), kbm::kSelect);
     set(on(Action::Pause), kbm::kStart);
+    // The D-pad: the bots' commands.
+    for (std::size_t i = 0; i < kPadKeys.size(); ++i) {
+        set((held & pad_bit(i)) != 0, kPadKeys[i].button);
+    }
     return b;
 }
 
@@ -155,7 +228,12 @@ void step(const openrac_input* in, const kbm::PadState& pad) {
         t.play = true;
     }
 
-    const kbm::ActionSet raw_held = kbm::actions_held(s_set.binds, t);
+    kbm::ActionSet raw_held = kbm::actions_held(s_set.binds, t);
+    for (std::size_t i = 0; i < kPadKeys.size(); ++i) {
+        if (pad_key_active(s_pad_binds[i], t)) {
+            raw_held |= pad_bit(i);
+        }
+    }
     const kbm::ActionSet held = s_latch.filter(where, raw_held);
 
     s_pad = kbm::Virtual{};

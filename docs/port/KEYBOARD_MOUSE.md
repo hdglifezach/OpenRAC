@@ -3,6 +3,8 @@
 Ratchet & Clank (PAL v2, PAL v1, NTSC-U, NTSC-J) and Going Commando (NTSC-U,
 NTSC-U v2, PAL) work with a keyboard and mouse out of the box. It is built into
 the port and always on. (R&C PAL v1 and NTSC-J are not tested on a disc yet.)
+Ratchet: Deadlocked (NTSC-U) has the same mouse, WASD and buttons, with the arrow
+keys as the D-pad (below).
 
 ## Gamepad or keyboard
 
@@ -81,6 +83,11 @@ follow camera.
 | Weapon 1 to 8, next, previous (on foot) | 1 to 8, wheel | none |
 | GC: Last weapon (on foot) | none (Modern preset: X) | none: takes the item held before the one in hand |
 | GC: Dodge (on foot) | none (Modern preset: Left Shift) | L2 with the stick and Cross: a flip the way you move, back when you stand still |
+| Deadlocked only: D-pad up, down, left, right (in play) | Arrow keys (Up, Down, Left, Right; the Arrow keys preset moves them to W, S, A, D) | D-pad: your bots' commands (Left: EMP blast, Down: regroup or revive, Right: hack, Up: another command; the game shows the one that applies at the D-pad) |
+
+Deadlocked's D-pad keys are rebindable like the others (the launcher's Mods tab,
+Keyboard and mouse, D-pad), two binds each; they press the D-pad only in play
+(in menus the arrows are the menu keys below).
 
 In menus: arrows, WASD or the wheel move; Enter or left click confirm;
 Escape, Backspace or right click go back; E is Circle. Space, Enter or Escape
