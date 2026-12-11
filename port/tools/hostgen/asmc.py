@@ -212,6 +212,9 @@ class Translator:
     # asm.result_flow in hostgen.json: a function declared nowhere that sets $f0 and uses $v0 only
     # as a scratch register returns a float (_v0_reaches_return), not an int.
     result_flow = False
+    # asm.void_table_results in hostgen.json: see _signature (a table-declared void function that
+    # returns a value).
+    void_table_results = False
     # asm.live_arguments in hostgen.json: a translated function takes the argument registers it
     # reads on any path from its entry before writing them (_live_arguments), not only those read
     # before its first call; a prototype that leaves some out gets them added, as _entry_reads's.
@@ -991,6 +994,18 @@ class Translator:
 
     def _signature(self, f: Function) -> Signature:
         sig = f.sig
+        # asm.void_table_results: a function defined nowhere in C whose every declaration is the
+        # bare `extern void f(void)` a callback table's file writes (004E3F40's {win, lose} of the
+        # Battledome objective, 0x004E4500), and that a C table holds (data_refs), returns what
+        # its code leaves in $v0 (or else $f0) at its jr $ra: the caller's jalr reads it.
+        if (self.void_table_results and f.unit is None and f.declared and f.symbol in self.program.data_refs
+                and canon(sig.ret, self.program.typedefs) == "void"
+                and all(canon(d.ret, self.program.typedefs) == "void" and not d.params and not d.variadic
+                        for d in f.declared)):
+            if self._reaches_return(2, False):
+                sig = Signature(ctype.Base("int"), sig.params, sig.variadic, sig.prototyped)
+            elif self._reaches_return(0, True):
+                sig = Signature(ctype.Base("float"), sig.params, sig.variadic, sig.prototyped)
         # Verified register-sized results (for example TEX0 descriptors) must
         # survive both the translated return and the call that consumes it.
         if f.symbol in getattr(self.program, "returns_64", ()) and canon(sig.ret, self.program.typedefs) in INT_TYPES:
@@ -1039,6 +1054,14 @@ class Translator:
         fit routine of Up Your Arsenal's multiplayer menus, 0x005946B0) is not one, so such a routine
         that sets $f0 returns a float. Flow it cannot follow (a jump through a register, code
         outside the function, a write in a delay slot) counts as reaching."""
+        return self._reaches_return(2, False)
+
+    def _reaches_return(self, reg: int, fpr: bool) -> bool:
+        """_v0_reaches_return for $v0 (reg 2) or, with fpr, a float register ($f0: reg 0)."""
+        def regs(ins):
+            r = rw(ins)
+            return (r[2], r[3]) if fpr else (r[0], r[1])
+
         def walk(b: int, seen: set) -> bool:
             while True:
                 if b in seen:
@@ -1047,18 +1070,18 @@ class Translator:
                 ins = self.at(b)
                 if ins is None or b not in self.reach:
                     return True
-                rg, wg, _, _ = rw(ins)
-                if 2 in rg:
+                rg, wg = regs(ins)
+                if reg in rg:
                     return False
                 if not is_control(ins):
-                    if 2 in wg:
+                    if reg in wg:
                         return False
                     b += 4
                     continue
                 delay = self.at(b + 4)
                 if delay is not None:
-                    drg, dwg, _, _ = rw(delay)
-                    if 2 in drg or 2 in dwg:
+                    drg, dwg = regs(delay)
+                    if reg in drg or reg in dwg:
                         return False
                 if ins.op in ("jal", "jalr") or ins.op in COND_CALLS:
                     return False  # the callee's result replaces it
@@ -1076,7 +1099,7 @@ class Translator:
                 if walk(a + 8, set()):  # the callee's result, handed on
                     return True
                 continue
-            if is_control(ins) or 2 not in rw(ins)[1]:
+            if is_control(ins) or reg not in regs(ins)[1]:
                 continue
             prev = self.at(a - 4)
             if prev is not None and (a - 4) in self.reach and is_control(prev):
@@ -2969,6 +2992,7 @@ def run(program: Program, cfg: dict, source: Path, host_text: str = "", jobs: in
     tr.vu_flush = bool(a.get("vu_flush"))
     tr.signature_check = bool(a.get("signature_check"))
     tr.result_flow = bool(a.get("result_flow"))
+    tr.void_table_results = bool(a.get("void_table_results"))
     tr.live_arguments = bool(a.get("live_arguments"))
     tr.cop0_count = bool(a.get("cop0_count"))
     tr.wide_call_results = bool(a.get("wide_call_results"))
