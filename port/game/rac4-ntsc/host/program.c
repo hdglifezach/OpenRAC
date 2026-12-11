@@ -65,11 +65,13 @@ static int loading_flight(void) {
 /* The hero, for OPENRAC_WALK, OPENRAC_RECORD and the camera tools (frontend/record.cpp): his place and
  * turn and the player's state, from the player's block. Level 1 (the station and the Battledome) keeps
  * its place at 0x2302E0, its turn (x, y, yaw) at 0x369010 and its state at 0x2304D0; Catacrom IV's block
- * lies 0x3480 lower. A level whose block is not known says no hero. */
+ * lies 0x3480 lower, Sarathos's (level 4) 0x80 lower still (place 0x22CDE0; its turn reads the yaw the
+ * Landstalker holds too: -1.544 on its pad). A level whose block is not known says no hero. */
 #define HERO_POSITION 0x002302E0u
 #define HERO_ROTATION 0x00369010u
 #define HERO_STATE 0x002304D0u
 #define CATACROM_BLOCK 0x3480u
+#define SARATHOS_BLOCK 0x3500u
 
 static int hero(float position[3], float rotation[3], int32_t* state) {
     int32_t level;
@@ -77,6 +79,8 @@ static int hero(float position[3], float rotation[3], int32_t* state) {
     memcpy(&level, G(CURRENT_LEVEL), sizeof level);
     if (level == 2) {
         lower = CATACROM_BLOCK;
+    } else if (level == 4) {
+        lower = SARATHOS_BLOCK;
     } else if (level != 1) {
         return 0;
     }
