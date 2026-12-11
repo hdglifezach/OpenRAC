@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Photo mode's large photos: the world drawn at two to four times the window's size for one
-// frame, then read from the frame itself (not the window), the look put on it at that size and
-// its crop cut out. The render worker takes it; the window thread writes it.
+// Photo mode's sized photos (Full HD, 4K, ...): the world drawn at the size the photo needs for
+// one frame, then read from the frame itself (not the window), the look put on it at that size
+// and the photo cut from its middle. The render worker takes it; the window thread writes it.
 
 #pragma once
 
@@ -18,20 +18,20 @@
 
 namespace openrac::frontend {
 
-// What a large photo is to be: its look and its crop's bars (left, right, top, bottom, shares of
-// the picture), and a number for each photo.
+// What a sized photo is to be: its look, its size in pixels (cut from the frame's middle), and a
+// number for each photo.
 struct PhotoShot {
-    renderer::ui::photo_look::Look look;
-    std::array<float, 4> bars{};
-    std::uint64_t serial = 0;
+    renderer::ui::photo_look::Look look;  // The look put on the frame.
+    std::array<int, 2> size{};            // Width and height in pixels.
+    std::uint64_t serial = 0;             // The photo's number, which its capture carries back.
 };
 
 // A large photo read back: RGBA, top row first.
 struct PhotoCapture {
-    std::uint64_t serial = 0;
-    int width = 0;
-    int height = 0;
-    std::vector<std::uint8_t> rgba;
+    std::uint64_t serial = 0;        // The number of the PhotoShot it was taken for.
+    int width = 0;                   // Width in pixels.
+    int height = 0;                  // Height in pixels.
+    std::vector<std::uint8_t> rgba;  // 4 bytes a pixel, opaque.
 };
 
 // On the render worker, with the frame just drawn: reads `frame` through `shot`'s look and crop

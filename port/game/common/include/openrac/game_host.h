@@ -52,6 +52,10 @@ int openrac_game_loaded_overlay(void);
  * with "overlay_hook" provides it beside openrac_game_loaded_overlay; otherwise it is generated as
  * doing nothing. */
 void openrac_game_restore_overlay(int overlay);
+/* The library state a save-state keeps beside game memory (lib/kernel.c): the handlers, the IOP's
+ * memory, the RPC clients and the sound. Returns its size in bytes; saves it into `out`, which must
+ * hold exactly that many (0, or -1 when it does not or no copy could be made); loads it from `in`
+ * (0, or -1 when it is not one). Clears the level programs a cold save-state loads again. */
 size_t openrac_game_snapshot_extra_size(void);
 int openrac_game_snapshot_extra_save(void* out, size_t capacity);
 int openrac_game_snapshot_extra_load(const void* in, size_t size);
@@ -110,7 +114,10 @@ extern const struct openrac_map_config* openrac_game_destinations;
 extern unsigned openrac_game_destination_count;
 extern int
     openrac_game_active_destination; /* -1: the campaign; otherwise an index in that registry */
+/* Counts the times the destination changed, so a reader can tell its mods folder may have. */
 extern unsigned openrac_game_mods_generation;
+/* Makes destination `index` the active one (-1: the campaign), with its map and mods folder. An
+ * index outside the registry ends the program through openrac_game_crash. */
 void openrac_game_select_destination(int index);
 /* The folder destination `index`'s files are read from, or NULL for none. */
 const char* openrac_game_destination_dir(int index);
@@ -944,12 +951,17 @@ static inline int openrac_game_has_level(int level) {
 
 /* The active map's name, or the descriptor's label; no duplicate host name table. */
 static inline const char* openrac_game_level_name(int level) {
+    /* A level the game does not have is the boot program's. */
     if (!openrac_game_has_level(level)) {
         return "boot";
     }
+
+    /* A named map running this level's program goes by the map's name. */
     if (openrac_game_map != NULL && level == openrac_game_map->level) {
         return openrac_game_map->name;
     }
+
+    /* A descriptor without level names gives every level the same label. */
     return openrac_game_front_end->level_names != NULL ? openrac_game_front_end->level_names[level]
                                                        : "unnamed level";
 }
@@ -1133,6 +1145,13 @@ int openrac_game_material_effect_quad(const openrac_game_material_quad* quad);
  * the game's own data; nothing about where the console kept it. */
 void openrac_game_image_keep(gaddr data, uint32_t bytes);
 
+/* The game is about to make a picture of two others: each of its `bytes` bytes is the byte of
+ * `set` where its bit of `mask` is on (lowest bit first), else the byte of `clear` (rac1's and
+ * rac2's map: explored parts from the yellow map, the rest from the gray one). A texture pack then
+ * dumps and replaces the two pictures, not each picture made of them, and the window puts the
+ * pack's two together by the mask. A copy of the game's data; nothing in game memory changes. */
+void openrac_game_masked_picture(gaddr set, gaddr clear, gaddr mask, uint32_t bytes);
+
 /* Another program has replaced the game's memory (a game that starts another executable over it):
  * every image openrac_game_image_keep kept was the old program's and is let go, so images are read
  * from game memory again until the new program hands its own over. Game thread only. */
@@ -1186,8 +1205,9 @@ typedef struct openrac_game_ui_rect {
     /* 1: a glyph of text; 2: sent as a sprite (corners 0 and 3); 4: a colour for each corner
      * (`corners`; each triangle in its last corner's, as the GS draws unshaded); 8: no texture
      * (flat colour, TEX0 left as it was); 16: the texture's wrap (CLAMP_1) set to `clamp` first;
-     * 32: shaded between the corners' colours (Gouraud). Going Commando's gradients, boxes and
-     * rings use 4 to 32; a record that leaves them 0 draws as before. */
+     * 32: shaded between the corners' colours (Gouraud); 64: a glyph drawn as text's drop shadow
+     * (renderer::kUiShadow: the text drawn again in black at (+1, +1) before it). Going Commando's
+     * gradients, boxes and rings use 4 to 32; a record that leaves them 0 draws as before. */
     uint32_t flags;
     uint32_t corners[4];
     uint64_t clamp;
@@ -1225,13 +1245,14 @@ int openrac_game_hud_hidden(void);
  * horizontal tangent is the game's times this. 1 for a 4:3 picture, and without a window. */
 float openrac_game_picture_wider(void);
 
-/* Whether the player asked for cutscenes in the console's own 16:9 framing (the
- * cutscene_widescreen setting) and the picture is wider than 4:3: 1 or 0. */
+/* Whether the player asked for cutscenes filling a wide picture (the cutscene_widescreen setting)
+ * and the picture is wider than 4:3: 1 or 0. */
 int openrac_game_cutscene_widescreen(void);
 
-/* This tick's view is framed for a wide picture by the game itself (its 16:9 mode's tangents):
- * the frame fills the width with the game's horizontal tangent, not widened. */
-void openrac_game_full_width_view(void);
+/* Whether this tick wants the scene crop (Going Commando's cutscenes in 16:9, wanted 1): the frame
+ * then zooms the game's 4:3 view to the picture's width, easing in and out over a few ticks. The
+ * picture only. Called each tick; 0 eases back to the wide view. */
+void openrac_game_scene_crop(int wanted);
 
 /* How many times the player's Field of View opens the gameplay camera's tangents (both of them),
  * at least 1: the frame's view tests open by as much, so that what the wider view shows is not

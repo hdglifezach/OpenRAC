@@ -308,7 +308,7 @@ public:
         return host::moby_proc_distance_fade(moby, state);
     }
 
-    bool sends_display_list() const override { return true; }
+    [[nodiscard]] bool sends_display_list() const override { return true; }
 
     // The Control Level's TV draws the host into a 256 x 256 buffer whose picture a world quad
     // then samples (as Going Commando's cockpit screen does).

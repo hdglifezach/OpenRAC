@@ -35,8 +35,8 @@ def sky(data: bytes, fmt: games.Format = games.RAC1) -> Sky:
 
     Up Your Arsenal and Deadlocked keep a shell's cluster count and flags as two s16 (then the
     shell's rotation and angular velocity, not read), the first two games as two s32 (Wrench's
-    UyaDlSkyShellHeader and RacGcSkyShellHeader); Deadlocked's sky textures are swizzled
-    the same way as its level textures (level.unswizzle, inverse=False).
+    UyaDlSkyShellHeader and RacGcSkyShellHeader); Deadlocked's sky textures are swizzled the
+    same way as its level textures (level.unswizzle, inverse=False).
     """
     shell_count, = unpack("<h", data, 6)
     texture_count, = unpack("<h", data, 0xc)

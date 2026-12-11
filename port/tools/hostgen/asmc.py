@@ -217,6 +217,10 @@ class Translator:
     # asm.void_table_results in hostgen.json: see _signature (a table-declared void function that
     # returns a value).
     void_table_results = False
+    # asm.relay_results in hostgen.json: a function declared nowhere that writes neither $v0 nor $f0
+    # and makes one call, straight on, hands back what that call leaves there: a float where its
+    # callee returns one (_relayed_float), not an int.
+    relay_results = False
     # asm.live_arguments in hostgen.json: a translated function takes the argument registers it
     # reads on any path from its entry before writing them (_live_arguments), not only those read
     # before its first call; a prototype that leaves some out gets them added, as _entry_reads's.
@@ -1022,7 +1026,7 @@ class Translator:
             # The decompilation's prototype, with the argument registers its code reads first that
             # the prototype leaves out (a declaration written for one caller): callers pass them,
             # as the EE's did (hostgen's call matching, passing a caller's own through).
-            ints, floats, _, _ = self._entry_reads()
+            ints, floats, sets_v0, sets_f0 = self._entry_reads()
             if self.live_arguments:
                 live_i, live_f = self._live_arguments()
                 ints, floats = max(ints, live_i), max(floats, live_f)
@@ -1031,9 +1035,13 @@ class Translator:
             have_i = sum(1 for p in sig.params if canon(p, self.program.typedefs) != "float")
             have_f = len(sig.params) - have_i
             extra = [ctype.Base("int")] * max(0, ints - have_i) + [ctype.Base("float")] * max(0, floats - have_f)
-            if not extra:
+            # A signature an earlier round of prepare_all gave (prototyped since): a relay whose
+            # callee has been found to return a float since then returns one too.
+            relayed = (self.relay_results and f.symbol not in self.verified_signatures
+                       and canon(sig.ret, self.program.typedefs) != "float" and self._relays_float(f, sets_v0, sets_f0))
+            if not extra and not relayed:
                 return sig
-            return Signature(sig.ret, tuple(sig.params) + tuple(extra), False, True)
+            return Signature(ctype.Base("float") if relayed else sig.ret, tuple(sig.params) + tuple(extra), False, True)
         # Declared nowhere with parameters: what it reads of the argument registers first.
         ints, floats, sets_v0, sets_f0 = self._entry_reads()
         if self.live_arguments:
@@ -1052,7 +1060,40 @@ class Translator:
             sets_v0 = self._v0_reaches_return()
         if not f.declared and not sets_v0 and sets_f0:
             ret = ctype.Base("float")
+        if self._relays_float(f, sets_v0, sets_f0):
+            ret = ctype.Base("float")
         return Signature(ret, tuple(params), False, True)
+
+    def _relays_float(self, f: Function, sets_v0: bool, sets_f0: bool) -> bool:
+        """asm.relay_results, for a function declared nowhere that writes neither $v0 nor $f0."""
+        return (self.relay_results and not f.declared and not sets_v0 and not sets_f0
+                and self._relayed_float())
+
+    def _relayed_float(self) -> bool:
+        """asm.relay_results: whether the function's one call, on its one path (no branch, no call
+        through a register, a jr $ra its only jump), is to a function that returns a float, which
+        the function leaves in $f0 for its caller. The catalogue folds such relays across the levels
+        whatever they call (variant_callees.py): Up Your Arsenal's multiplayer maps' copies of
+        func_L01_0047E548 call their own copy of func_L39_00584568, a float; typed int, the float
+        was dropped. prepare_all's rounds give a callee that is a relay itself its result first."""
+        callee = None
+        for a in sorted(self.reach):
+            ins = self.at(a)
+            if ins is None:
+                return False
+            if ins.op == "jal":
+                if callee is not None:
+                    return False
+                sym = self._callee(ins.target, None)
+                callee = self.program.functions.get(sym) if sym else None
+                if callee is None:
+                    return False
+            elif ins.op == "jr":
+                if ins.rs != 31:
+                    return False
+            elif is_control(ins):
+                return False
+        return callee is not None and canon(callee.sig.ret, self.program.typedefs) == "float"
 
     def _v0_reaches_return(self) -> bool:
         """asm.result_flow: whether some value the code writes to $v0 may reach a jr $ra unread (its
@@ -1264,6 +1305,14 @@ class Translator:
                 + lines
                 + [f"r{ins.rd} = {S32(f'(openrac_u32){self.wide['rowoff']}(slot4_, row32_)')}; }}"]
             )
+        site = self._wide_site(ins.addr, "rowptr")
+        if site is not None and self.wide.get("rowptr"):
+            # a slot's first entry of a [row][slot] table (the table's base + slot * 4), from which
+            # the code walks the rows: a slot past 8 goes to the port's table, which keeps the rows'
+            # step.
+            reg = site["register"]
+            fn = self.wide["rowptr"]
+            return lines + ([] if reg == 0 else [f"r{reg} = {S32(f'(openrac_u32){fn}((openrac_u32)r{reg})')};"])
         return lines
 
     def _wide_map(self, site: dict) -> list[str]:
@@ -2687,6 +2736,8 @@ class Translator:
             decl.append(f"    extern openrac_u32 {self.wide['scratch']}(openrac_u32, openrac_u32);")
         if self.wide and self.wide.get("rowoff") and self.wide["rowoff"] in called:
             decl.append(f"    extern openrac_u32 {self.wide['rowoff']}(openrac_u32, openrac_u32);")
+        if self.wide and self.wide.get("rowptr") and self.wide["rowptr"] in called:
+            decl.append(f"    extern openrac_u32 {self.wide['rowptr']}(openrac_u32);")
         if self.wide and self.wide["bound"] in called:
             decl.append(f"    extern int {self.wide['bound']}(int);")
         if self.wide and self.wide["span"] in called:
@@ -2907,7 +2958,7 @@ def parse_wide(table: dict | None) -> dict | None:
     """asm.wide's table (Translator.wide), as hostgen's load_config read it from its file:
     {"address": fn, "bound": fn, "tables": [names], "sites": {program: {address: what}}}, where a
     program is "core" (the executable) or a level's number and what is "ea TABLE", "value TABLE
-    rN", "arg TABLE rN", "rowoff rSLOT rROW", "scratch rSLOT", "bound" or "span" (several at one instruction joined by "; "). The table's
+    rN", "arg TABLE rN", "rowoff rSLOT rROW", "rowptr rN", "scratch rSLOT", "bound" or "span" (several at one instruction joined by "; "). The table's
     id is its place in "tables"."""
     if not table:
         return None
@@ -2923,7 +2974,7 @@ def parse_wide(table: dict | None) -> dict | None:
                     site["table"] = ids[words[1]]
                 if site["kind"] in ("value", "arg"):
                     site["register"] = int(words[2].lstrip("r"))
-                elif site["kind"] == "scratch":
+                elif site["kind"] in ("scratch", "rowptr"):
                     site["register"] = int(words[1].lstrip("r"))
                 elif site["kind"] == "rowoff":
                     site["slot"] = int(words[1].lstrip("r"))
@@ -2932,7 +2983,8 @@ def parse_wide(table: dict | None) -> dict | None:
                     raise ValueError(f"asm.wide: {program} {address}: {what!r} is no site")
                 sites.setdefault((home, int(address, 16)), []).append(site)
     return {"address": table["address"], "bound": table["bound"], "span": table.get("span", ""),
-            "rowoff": table.get("rowoff", ""), "scratch": table.get("scratch", ""), "sites": sites}
+            "rowoff": table.get("rowoff", ""), "rowptr": table.get("rowptr", ""), "scratch": table.get("scratch", ""),
+            "sites": sites}
 
 
 def asm_config(cfg: dict) -> dict | None:
@@ -3244,6 +3296,7 @@ def run(program: Program, cfg: dict, source: Path, host_text: str = "", jobs: in
     tr.signature_check = bool(a.get("signature_check"))
     tr.result_flow = bool(a.get("result_flow"))
     tr.void_table_results = bool(a.get("void_table_results"))
+    tr.relay_results = bool(a.get("relay_results"))
     tr.live_arguments = bool(a.get("live_arguments"))
     tr.cop0_count = bool(a.get("cop0_count"))
     tr.wide_call_results = bool(a.get("wide_call_results"))

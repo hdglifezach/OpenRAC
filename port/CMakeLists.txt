@@ -35,6 +35,12 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # Programs find the shared libraries built here (libopenrac-shaders) by a path relative to
 # themselves, so a copied build folder (an installer's copy) still finds them.
 set(CMAKE_BUILD_RPATH_USE_ORIGIN ON)
+# macOS has no $ORIGIN, so CMake writes the build folder's full path there, which no other Mac has.
+# @loader_path is the program's own folder, where the copy keeps the libraries
+# (tools/check_macos_rpaths.py checks it).
+if(APPLE)
+  list(APPEND CMAKE_BUILD_RPATH "@loader_path")
+endif()
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE RelWithDebInfo)
 endif()
@@ -118,6 +124,7 @@ add_library(openrac_common STATIC
   common/log.cpp
   common/parallel.cpp
   common/perf_capture.cpp
+  common/jpeg_text.cpp
   common/png_text.cpp
   common/precise_wait.cpp
   common/profiler.cpp
@@ -169,6 +176,7 @@ openrac_add_test(stats LIBS openrac_common)
 openrac_add_test(perf_capture LIBS openrac_common)
 openrac_add_test(zip_writer LIBS openrac_common)
 openrac_add_test(png_text LIBS openrac_common)
+openrac_add_test(jpeg_text LIBS openrac_common)
 openrac_add_test(parallel LIBS openrac_common Threads::Threads)
 openrac_add_test(slow_cpu LIBS openrac_common)
 openrac_add_test(precise_wait LIBS openrac_common)
@@ -209,6 +217,9 @@ openrac_add_test(settings SOURCES tests/settings_test.cpp game/common/settings.c
 # Texture packs: names by hash, replacement, the dump (renderer/textures/texture_pack.h).
 openrac_add_test(texture_pack SOURCES tests/texture_pack_test.cpp renderer/textures/texture_pack.cpp
                               INCLUDES . LIBS openrac_common)
+# Pictures the game makes of two others and a mask (renderer/textures/masked_pictures.h).
+openrac_add_test(masked_pictures
+  SOURCES tests/masked_pictures_test.cpp renderer/textures/masked_pictures.cpp INCLUDES .)
 # The launcher's colours for the options drawer (game/common/ui_colors.h).
 openrac_add_test(ui_colors SOURCES tests/ui_colors_test.cpp game/common/ui_colors.cpp
                            INCLUDES . LIBS openrac_common)
@@ -314,6 +325,20 @@ openrac_add_test(cdvd_mount
 openrac_add_test(custom_map
   SOURCES tests/custom_map_test.cpp game/common/program/custom_map.cpp
   INCLUDES game/common LIBS openrac_common)
+# Each field of a map record: its limits and the message a refusal gives.
+openrac_add_test(custom_map_fields
+  SOURCES tests/custom_map_fields_test.cpp game/common/program/custom_map.cpp
+  INCLUDES . game/common LIBS openrac_common)
+# --control's commands and answers (game/common/program/control.h), against a fake game.
+openrac_add_test(control_protocol
+  SOURCES tests/control_protocol_test.cpp tests/control_protocol_stubs/game.c
+          game/common/program/control.cpp
+  INCLUDES . game/common game/common/include runtime/include)
+# The game program's command line (game/common/program/options.h).
+openrac_add_test(program_options
+  SOURCES tests/program_options_test.cpp tests/program_options_stubs/game.c
+          game/common/program/options.cpp game/common/program/custom_map.cpp
+  INCLUDES . game/common game/common/include runtime/include LIBS openrac_common)
 # The 2D layer's sharper cells (renderer/textures/sharp_cells.h), a library of their own: the
 # renderer draws from them, and the built-ins and the mods' interface (openrac_api.sharp_cells) set
 # them, in builds without a window too.
@@ -411,6 +436,11 @@ openrac_add_test(mod_boundary LIBS openrac_mods)
 openrac_add_test(mod_visuals LIBS openrac_mods)
 # A mod's material on one moby (interface 1.23): the call, the renderer's list and when it ends.
 openrac_add_test(mod_material LIBS openrac_mods)
+# The mods' interface functions the conventions pass splits (mod_api/internal.h), pinned before it.
+openrac_add_test(mod_api INCLUDES game/common LIBS openrac_mods)
+# The mods' play state (mod_play.h): figures, reset_play, drop_figures and play_update, pinned
+# before the conventions pass splits them.
+openrac_add_test(mod_play INCLUDES game/common LIBS openrac_mods)
 # The 2D layer's sharper cells of several owners (renderer/textures/sharp_cells.h): the built-ins'
 # and each mod's pages kept apart and drawn together.
 openrac_add_test(sharp_cells LIBS openrac_sharp_cells)
@@ -432,6 +462,12 @@ openrac_add_c_test(rac4_io
   SOURCES tests/rac4_io_test.c game/rac4-ntsc/host/pad.c game/rac4-ntsc/host/sound.c
           game/common/lib/pad.c
   INCLUDES runtime/include game/common/include)
+# Deadlocked's DMA sends, program break, startup and VU0 sine, pinned before their refactor.
+openrac_add_c_test(rac4_host NO_FP_CONTRACT MATH
+  SOURCES tests/rac4_host_test.c game/rac4-ntsc/host/dma.c game/rac4-ntsc/host/entry.c
+          game/rac4-ntsc/host/heap.c game/rac4-ntsc/host/trig.c game/common/lib/vu0_sine.c
+  INCLUDES . runtime/include game/common/include
+  LIBS openrac_ps2float)
 openrac_add_c_test(graph_dma INCLUDES runtime/include game/common/include)
 # Program-table selection at the real rac3 loader boundary, using synthetic records.
 openrac_add_test(rac3_program
@@ -517,7 +553,7 @@ endif()
 target_link_libraries(openrac_lighting PRIVATE openrac_common)
 openrac_warnings(openrac_lighting)
 openrac_add_test(environment SOURCES enhanced/tests/environment_test.cpp LIBS openrac_lighting)
-foreach(name IN ITEMS probes probe_atlas probe_regions probe_decode)
+foreach(name IN ITEMS probes probe_atlas probe_regions probe_decode pin)
   openrac_add_test(lighting_${name} SOURCES enhanced/tests/lighting/${name}.cpp
                                     LIBS openrac_lighting)
   set_tests_properties(lighting_${name} PROPERTIES SKIP_RETURN_CODE 77)
@@ -652,7 +688,7 @@ if(OPENRAC_PORT_WINDOW)
     early_lighting enhanced_rendering environment_selection foliage_gpu fsr3_frame fsr3_motion
     fur fur_detail fur_lighting fur_shell graph_immediate_work
     gtao gtao_depth gtao_horizon local_lights moby_energy_shader moby_obsidian_shader
-    moby_platinum_shader
+    moby_platinum_shader photo_dof
     precise_depth probe_compression_gpu probe_depth_gpu probe_gpu probe_sphere_culling
     program_cache render_equivalence_support render_opt shader_error shadow_graph sun_shadow
     surface_normals texture_blocks_gl texture_filter tracy_vulkan vulkan_buffer

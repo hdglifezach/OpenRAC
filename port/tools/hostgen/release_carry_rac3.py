@@ -468,6 +468,22 @@ def main(argv: list[str] | None = None) -> int:
                 re.sub(r"\s*\b\w+$", "", p.strip()) or p.strip() for p in params.split(",")]
             signatures[new] = f"{ret} ({', '.join(t.replace('gaddr', 'unsigned int') for t in types) or 'void'})"
     put("hostgen.json", json.dumps(out, indent=2) + "\n")
+    # tables/level_values.tsv (hostgen.json "data_copies"): PAL's hand rows under NTSC-U's names. The
+    # address is the decomp C's own name for the value, the same in both releases' C.
+    values = PRIMARY / "tables/level_values.tsv"
+    if values.is_file():
+        rows = []
+        for line in values.read_text(encoding="utf-8").splitlines():
+            if not line or line.startswith("#"):
+                rows.append(line)
+                continue
+            name, address = line.split("\t")[:2]
+            new, _status = names.function(name)
+            if absent(new, names):
+                report["hostgen_left_out"].setdefault("level_values", []).append(name)
+                continue
+            rows.append(f"{new}\t{address}")
+        put("tables/level_values.tsv", "\n".join(rows) + "\n")
 
     # checks/result_allow.tsv: PAL's rows (caller, callee, why) in NTSC-U's names.
     if primary.get("result_allow"):
@@ -488,6 +504,23 @@ def main(argv: list[str] | None = None) -> int:
             if not pair.startswith("about"):
                 allow.append("\t".join([*pair.split(" ", 1), why]))
         put(primary["result_allow"], "\n".join(allow) + "\n")
+
+    # checks/stub_allow.tsv: PAL's rows (function, why) in NTSC-U's names; the engine core's stubs
+    # are at the same addresses on both discs. Not when release.json turns the guard off.
+    if primary.get("stub_allow") and out.get("stub_allow"):
+        allow = ["# Written by port/tools/hostgen/release_carry_rac3.py from rac3-pal's table, in NTSC-U's names;",
+                 "# do not edit."]
+        for line in (PRIMARY / primary["stub_allow"]).read_text(encoding="utf-8").splitlines():
+            cols = line.split("\t")
+            if line.startswith("#") or len(cols) < 2:
+                if line.startswith("#"):
+                    allow.append(line)
+                continue
+            new = names.function(cols[0])[0] if one_name(cols[0]) else cols[0]
+            if absent(new, names):
+                continue
+            allow.append("\t".join([new, *cols[1:]]))
+        put(primary["stub_allow"], "\n".join(allow) + "\n")
 
     # libraries.tsv: the rows renamed.
     lines = (PRIMARY / "libraries.tsv").read_text(encoding="utf-8").splitlines()
@@ -665,7 +698,8 @@ def main(argv: list[str] | None = None) -> int:
                 for key in ("level_copies", "inner_extents"):
                     if key in mp_cfg:
                         mp_cfg[key]["levels"] = sorted({*mp_cfg[key]["levels"], us_level})
-                for key in ("roots", "inner_entries"):
+                # ps2_float too: the map's copies of the functions computed with the EE's floats.
+                for key in ("roots", "inner_entries", "ps2_float"):
                     own = [mp.own_map(n, us_level) for n in pal_mp.get(key, [])
                            if n.startswith(f"func_L{pal_level}_")]
                     mp_cfg[key] = [*mp_cfg.get(key, []), *[n for n in own if n]]
