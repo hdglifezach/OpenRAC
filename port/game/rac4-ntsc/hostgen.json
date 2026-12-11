@@ -322,7 +322,9 @@
     "src/overlays/shared/L01_0064EF90.c",
     "src/overlays/shared/L01_0064F680.c",
     "src/overlays/shared/L01_006B3D48.c",
-    "src/overlays/shared/L41_004F7100.c"
+    "src/overlays/shared/L41_004F7100.c",
+    "src/overlays/shared/L01_0056C2F8.c",
+    "src/overlays/shared/L01_0056C450.c"
   ],
   "includes": [
     "include",
