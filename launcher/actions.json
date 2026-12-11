@@ -4466,7 +4466,7 @@
           "toolchains"
         ],
         "docs": "games/rac4/decomp/README.md",
-        "todo": "Nothing is linked yet in rac4: the build writes objects to build/obj, so there is no executable to play."
+        "todo": "This is the PS2 program's build (objects in build/obj, compared with retail); it links no executable. The PC game is built by port-build (openrac-rac4-ntsc) and started by Play."
       },
       {
         "id": "audit",
@@ -4506,8 +4506,8 @@
       },
       {
         "id": "port-levels",
-        "label": "Read the levels for packs",
-        "description": "Reads its 47 levels (the campaign, the multiplayer maps and their split-screen copies) from your disc into the layout texture and model packs are made from, in assets/port/rac4/ntsc. A few minutes and a few GB, once. The game is not playable yet: this is for making packs.",
+        "label": "Get the levels ready",
+        "description": "Reads its 47 levels (the campaign, the multiplayer maps and their split-screen copies) from your disc into the form the game draws them in, and texture and model packs are made from, in assets/port/rac4/ntsc. A few minutes and a few GB, once. The game draws its levels from them.",
         "kind": "build",
         "area": "port",
         "state": "unverified",
@@ -4533,7 +4533,7 @@
         ],
         "artifact": "assets/port/rac4/ntsc/levels-4.json",
         "docs": "extractor/README.md",
-        "todo": "Run it from the desktop app. From a shell on macOS (2026-10-20) the same command read every level of this disc (extractor/README.md, \"The later games\")."
+        "todo": "Run on Windows 2026-12-11 with the same command line (extract.py port <disc> assets/port/rac4/ntsc --replace): the levels the game plays (Boot Camp, the DreadZone hub, Battledome, Catacrom, Sarathos...) load from it."
       },
       {
         "id": "assets-export",
@@ -4609,7 +4609,7 @@
       {
         "id": "overrides-add",
         "label": "Add an overrides pack",
-        "description": "Copies a pack for Deadlocked (a .zip or a folder with openrac-mod.json) into the game's mods, after checking it. Its textures and models are kept for when the game can be played.",
+        "description": "Copies a pack for Deadlocked (a .zip or a folder with openrac-mod.json) into the game's mods, after checking it. Its textures and models wait in the pack until the port reads packs.",
         "kind": "edit",
         "area": "editor",
         "state": "unverified",
@@ -4657,17 +4657,129 @@
           }
         ],
         "docs": "extractor/MODDING.md",
-        "todo": "Run it from the desktop app. Nothing reads the stack until the game is playable."
+        "todo": "Run it from the desktop app. Deadlocked's port does not read the stack yet."
+      },
+      {
+        "id": "disc-files",
+        "label": "Unpack the disc's files",
+        "description": "Writes your disc's data out as files, with the map the game reads them by: the game reads these files, never the disc image. A few minutes and about as much space as the disc, once.",
+        "kind": "build",
+        "area": "port",
+        "state": "unverified",
+        "program": "{python}",
+        "args": [
+          "tools/extractor.py",
+          "{disc}",
+          "--game",
+          "rac4",
+          "--extract",
+          "--validate",
+          "--proj-path",
+          "{data}"
+        ],
+        "cwd": ".",
+        "requires": [
+          "disc",
+          "python"
+        ],
+        "makes": "{data}/iso_data/rac4/sectors.tsv",
+        "docs": "port/assets/disc/README.md",
+        "todo": "Run it from the desktop app. The set-up from the disc writes the same files; Play waits for this step only on a set-up that has the image and not its files.",
+        "platforms": [
+          "linux",
+          "macos",
+          "windows"
+        ]
+      },
+      {
+        "id": "port-build",
+        "label": "Build the game",
+        "description": "Compiles Deadlocked's decompiled C for this computer (openrac-rac4-ntsc), with the code still in assembly translated from your disc and its levels' programs. A few minutes the first time; later builds redo only what changed.",
+        "kind": "build",
+        "area": "port",
+        "state": "unverified",
+        "program": "{python}",
+        "args": [
+          "tools/build_port.py",
+          "rac4-ntsc",
+          "--disc",
+          "{disc}"
+        ],
+        "cwd": ".",
+        "platforms": [
+          "linux",
+          "macos",
+          "windows"
+        ],
+        "requires": [
+          "python"
+        ],
+        "docs": "port/game/rac4-ntsc/README.md",
+        "todo": "Run it from the desktop app. The team's Windows builds (2026-12) configure the same CMake preset (release, port/build/release) with clang-cl; --disc lets hostgen write the level dumps (baserom/levels_dump) the planets' code is translated from."
+      },
+      {
+        "id": "port-rebuild",
+        "label": "Rebuild the game from scratch",
+        "description": "Deletes everything built before and compiles Deadlocked again from the start, keeping the decompilation and disc it was built from. The launcher offers this when the game was built from an older checkout. A few minutes.",
+        "kind": "build",
+        "area": "port",
+        "state": "unverified",
+        "program": "{python}",
+        "args": [
+          "tools/build_port.py",
+          "rac4-ntsc",
+          "--disc",
+          "{disc}",
+          "--clean"
+        ],
+        "cwd": ".",
+        "platforms": [
+          "linux",
+          "macos",
+          "windows"
+        ],
+        "requires": [
+          "python"
+        ],
+        "docs": "port/game/rac4-ntsc/README.md"
       },
       {
         "id": "play",
         "label": "Play",
-        "description": "The game as a native PC program: its decompiled C built for this computer, drawn by OpenRAC's own renderer, with the assets from your disc.",
+        "description": "Deadlocked as a native PC program: its decompiled C built for this computer, drawn by OpenRAC's own renderer, with the data from your disc. The main menu starts a new game or loads a save; Boot Camp, the DreadZone station and the first planets play with the hero, the HUD, the pause menu, the game's own saving, a gamepad or the keyboard and mouse (Mods, Keyboard and mouse).",
         "kind": "play",
         "area": "port",
-        "state": "planned",
-        "docs": "port/game/README.md",
-        "todo": "openrac-rac4-ntsc builds from this version's decompilation (port/, cmake --preset release); before it runs it needs the game's main in port/game/rac4-ntsc/hostgen.json and its library table (port/game/README.md). rac1/pal is furthest along."
+        "state": "unverified",
+        "warning": "Deadlocked is an early port: Boot Camp, the DreadZone station and the first planets play, but later planets, some challenges, cutscenes and sounds are missing or drawn wrong, and mods do not load into it yet. Keep a copy of your memory card folder somewhere else.",
+        "docs": "port/game/rac4-ntsc/README.md",
+        "todo": "Run on Windows 2026-12-11 from the launcher: --data <set-up folder> --window --levels assets/port/rac4/ntsc reaches the title and New Game (port/game/rac4-ntsc/README.md).",
+        "program": "{artifact}",
+        "args": [
+          "--data",
+          "{data}",
+          "--window",
+          "--levels",
+          "{root}/assets/port/rac4/ntsc"
+        ],
+        "platforms": [
+          "linux",
+          "macos",
+          "windows"
+        ],
+        "requires": [
+          "artifact"
+        ],
+        "artifact": "port/build/release/openrac-rac4-ntsc.exe",
+        "needs": [
+          {
+            "path": "{data}/iso_data/rac4/sectors.tsv",
+            "from": "the disc's files (Unpack the disc's files)"
+          },
+          {
+            "path": "assets/port/rac4/ntsc/levels-4.json",
+            "from": "the levels (Get the levels ready)"
+          }
+        ]
       }
     ],
     "rac4/pal": [
