@@ -2545,6 +2545,22 @@ class Translator:
                 o = {"viadd": "+", "visub": "-", "viand": "&", "vior": "|"}[op]
                 dst, value = fd, f"{vi(fs)} {o} {vi(ft)}"
             return [] if dst & 15 == 0 else [f"{V}vi[{dst & 15}] = ({value}) & 0xFFFFu;"]
+        if op in ("vrinit", "vrxor"):
+            # The random unit's R: 23 bits of mantissa under exponent 0x7F (a value in [1, 2)), set from
+            # field fsf of vf fs or XORed with it (PCSX2's VU RINIT / RXOR). Catacrom Four's spawner
+            # (func_L00_005E1E20) seeds it; without it the function stayed a stub and the Rise Up waves
+            # stopped at round 3 with the wave's zombies parked, never raised.
+            src = f"openrac_ee_bits({vf(fs, bc)})"
+            val = src if op == "vrinit" else f"(openrac_ee_bits({V}r) ^ {src})"
+            return [f"{V}r = openrac_ee_f(0x3F800000u | ({val} & 0x7FFFFFu));"]
+        if op in ("vrnext", "vrget"):
+            # vrnext steps R's linear feedback shift register (bit 0 takes bit 4 XOR bit 22) before
+            # handing it out; vrget hands it out as it is.
+            lines = []
+            if op == "vrnext":
+                lines.append(f"t_ = openrac_ee_bits({V}r); t_ = (t_ << 1) ^ (((t_ >> 4) ^ (t_ >> 22)) & 1u); "
+                             f"{V}r = openrac_ee_f(0x3F800000u | (t_ & 0x7FFFFFu));")
+            return lines + ([] if ft == 0 else [f"{vf(ft, c)} = {V}r;" for c in comps])
         raise AsmUnsupported(f"VU0 {op} at {ins.addr:08X}")
 
     # ---- The whole function ----
