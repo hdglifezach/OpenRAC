@@ -19,6 +19,17 @@
   "relocate": [2220416, 8388608],
   "level_extents": true,
   "level_short_names": "^func_(?P<addr>[0-9A-F]{8})$",
+  "calls_as": {
+    "L02": {"func_00544188": "func_L01_00591BD8"},
+    "L05": {"func_00568B98": "func_L01_00591BD8"},
+    "L06": {"func_0053C1C8": "func_L01_00591BD8"},
+    "L07": {"func_0052DA28": "func_L01_00591BD8"},
+    "L08": {"func_00545408": "func_L01_00591BD8"},
+    "L11": {"func_0053D128": "func_L01_00591BD8"},
+    "L14": {"func_0054F548": "func_L01_00591BD8"},
+    "L15": {"func_00560F28": "func_L01_00591BD8"},
+    "L41": {"func_00502250": "func_L01_00591BD8"}
+  },
   "sources": [
     "src"
   ],
