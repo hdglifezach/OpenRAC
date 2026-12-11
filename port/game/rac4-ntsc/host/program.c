@@ -155,7 +155,7 @@ void rac4_program_probe(void) {
         func_004E5550();
     } else {
         /* A planet's challenges: 12-byte records in its 0x304-byte progress block at 0x001F87F0,
-         * status at +8 (bit 1 = available) and attempts at +9. A fresh game has none for any planet
+         * status at +8 (bit 0 exists, bit 1 = available, bit 2 active) and attempts at +9. A fresh game has none for any planet
          * but Dreadzone, so the level stops at an empty CHALLENGES menu. Marking the first one
          * available makes level entry (func_0046AC80's scan) pick and start it, as in retail.
          * OPENRAC_RAC4_CHALLENGE=0 keeps the empty menu. */
@@ -163,8 +163,17 @@ void rac4_program_probe(void) {
         if (level <= 20 && (challenge == NULL || strcmp(challenge, "0") != 0)) {
             uint8_t* first = G(CHALLENGES + (gaddr)((level - 1) % 20) * CHALLENGE_BLOCK);
             if (first[8] == 0) {
-                first[8] = 2;
+                /* Retail's Catacrom arrival (savestate 17) has 7 for the running challenge (bit 0 exists,
+                 * bit 1 available, bit 2 active) and 1 for each other challenge the planet defines; the
+                 * CHALLENGES page lists the records with bit 0 set. Level entry adds bit 2. */
+                first[8] = 3;
                 first[9] = 0;
+                const int defined = level == 2 ? 7 : (level == 4 ? 6 : 1); /* retail's counts (Catacrom, Sarathos) */
+                for (int i = 1; i < defined; i++) {
+                    if (first[i * 12 + 8] == 0) {
+                        first[i * 12 + 8] = 1;
+                    }
+                }
             }
         }
         set_word(NEXT_LEVEL, (int32_t)level);
