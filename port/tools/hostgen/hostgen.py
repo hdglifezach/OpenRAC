@@ -1254,7 +1254,17 @@ def inputs_digest(source: Path, config: Path, cfg: dict, options: list[str], cac
     for root, f in files:
         h.update(_relative_name(f, root).encode() + b"\0")
         h.update(digests[f])
-    hp = h.copy()  # the portable fingerprint shares all of the above
+    # The portable fingerprint (PORTABLE_DIGEST) counts the same files, except what hostgen cannot read as C and a
+    # copy of the decompilation may lack or have more of: git's own files, and the compilers in toolchain/ (a
+    # symbolic link to the checkout's toolchains in one tree, a 4000-file copy in another).
+    hp = hashlib.sha256()
+    for root, f in files:
+        name = _relative_name(f, root).replace(os.sep, "/")
+        parts = name.split("/")
+        if ".git" in parts or (root == source and parts[0] == "toolchain"):
+            continue
+        hp.update(name.encode() + b"\0")
+        hp.update(digests[f])
     # The assembly the setup wrote and the player's disc (hostgen.json "asm", --asm, --asm-source,
     # --retail-*): C is translated from them too, so a new setup or a disc set up after a build
     # changes the output. They are large (thousands of files, a disc image), so each file counts
