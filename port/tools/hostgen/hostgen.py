@@ -1238,6 +1238,7 @@ def inputs_digest(source: Path, config: Path, cfg: dict, options: list[str], cac
     if a:
         h.update(json.dumps(a, sort_keys=True, default=str).encode())
         base = Path(a["source"]) if a.get("source") else source
+        asmc.make_level_dumps(a, base)
         stat_roots = [base / d for d in a.get("dirs", [])]
         # The disc's files are named relative to the decompilation (rac2's "baserom/SCUS_972.68"),
         # as asmc.retail_source reads them; relative to the build's own folder they were never

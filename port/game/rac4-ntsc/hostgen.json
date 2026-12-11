@@ -413,7 +413,8 @@
     "cop0_count": true,
     "retail": {
       "exe": "baserom/SCUS_974.65.elf",
-      "dump": "baserom/levels_dump"
+      "dump": "baserom/levels_dump",
+      "make_dump": {"image": "baserom/SCUS_974.65.iso", "version": "us", "levels": [0, 1, 2, 4, 5, 6, 7, 8, 10, 11, 13, 14, 15, 41]}
     },
     "in_place": ["func_0046E078", "func_L00_005DFAA8"],
     "vu0_programs": {"0x0": "rac4_vu0_entry_0x0", "0xB0": "rac4_vu0_b0_restore_vf16_vf23", "0xF0": "rac4_vu0_f0_restore_vf1_vf14", "0x150": "rac4_vu0_115b50_150", "0x160": "rac4_vu0_entry_0x160", "0x250": "rac4_vu0_250_anim_b", "0x2A0": "rac4_vu0_115b50_2a0", "0x2C0": "rac4_vu0_100ae0_2c0", "0x330": "rac4_vu0_330_anim", "0x420": "rac4_vu0_100ae0_420", "0x4A0": "rac4_vu0_115b50_4a0", "0x4B0": "rac4_vu0_4b0_anim_b", "0x580": "rac4_vu0_100ae0_580", "0x620": "rac4_vu0_620_anim_pos", "0x738": "rac4_vu0_738_bone_a", "0x858": "rac4_vu0_858_bone_b", "0x888": "rac4_vu0_888_skin3", "0x908": "rac4_vu0_908_skin2", "0x968": "rac4_vu0_968_skin1", "0xA40": "rac4_vu0_a40_basis", "0xAA8": "rac4_vu0_aa8_basis", "0xC60": "rac4_vu0_sincos", "0xC78": "rac4_vu0_cosine", "0xC88": "rac4_vu0_sine", "0xB58": "rac4_vu0_object_vectors", "0xD28": "rac4_vu0_quaternion_basis", "0xDA0": "rac4_vu0_arcsine", "0xE10": "rac4_vu0_save_vf16_vf23", "0xE90": "rac4_vu0_save_vf1_vf14", "0xF00": "rac4_vu0_restore_vf16_vf23", "0xF40": "rac4_vu0_restore_vf1_vf14", "vcallmsr": "rac4_vu0_vcallmsr", "vi27": "rac4_vu0_set_vi27", "vi_sync": "rac4_vu0_vi_sync"},

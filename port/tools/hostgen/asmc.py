@@ -58,6 +58,7 @@ from pathlib import Path
 import asm
 import asmext
 import ctype
+import levels_dump
 import retail
 from lower import FnReport, Unit, UnitReport, Unsupported, _Fn, hexaddr, LEVEL_NAME
 from program import Function, Program, Signature, call_copy as program_call_copy, call_copy_expr, canon, cname, inherit_results, prototype
@@ -2822,6 +2823,21 @@ def asm_config(cfg: dict) -> dict | None:
     return a
 
 
+def make_level_dumps(a: dict, base: Path) -> None:
+    """"retail": {"make_dump": {"image": ISO, "version": "us", "levels": [2, 4, ...]}}: write the level dumps the decompilation
+    has none of (only "levels" when given: the ones the port plays) (levels_dump.py: from its level programs, read from the disc image if they are not there
+    yet). Done before hostgen's inputs are hashed, so the dump it makes is in the first build's hash."""
+    r = a.get("retail") or {}
+    if not r.get("make_dump") or not r.get("dump") or not r.get("exe") or not (base / r["exe"]).is_file():
+        return
+    made = r["make_dump"] if isinstance(r["make_dump"], dict) else {}
+    try:
+        levels_dump.ensure_levels_dump(base, base / r["dump"], (base / made["image"]) if made.get("image") else None,
+                                       made.get("version", "us"), made.get("levels"))
+    except (OSError, ValueError) as error:
+        print(f"hostgen: no level dumps made ({error}); the levels without one keep their stubs", file=sys.stderr)
+
+
 def retail_source(a: dict, program: Program, base: Path) -> "retail.Retail | None":
     """The retail program hostgen.json's "asm" names, when it is there: "retail": {"image": ISO}
     (the player's disc image) or {"exe": ELF, "dump": level dumps}, relative to the decompilation
@@ -2831,6 +2847,7 @@ def retail_source(a: dict, program: Program, base: Path) -> "retail.Retail | Non
     low = (getattr(program, "relocate", None) or [0x15F000])[0]
     path = lambda key: (base / r[key]) if r.get(key) else None
     image, exe, dump = path("image"), path("exe"), path("dump")
+    make_level_dumps(a, base)
     found = None
     if image is not None and image.is_file() and r.get("executable"):
         # "executable": another program of the disc than the one SYSTEM.CNF boots, read as the
