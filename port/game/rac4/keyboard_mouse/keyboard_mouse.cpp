@@ -300,7 +300,19 @@ void step(const openrac_input* in, const kbm::PadState& pad) {
 }
 
 void on_pad(int port, std::uint8_t* report, int size) {
+    // A controller's right stick pushed out of its rest always wins over the mouse: whatever the
+    // tick's first read said (kbm::PadState::look), this read's own report decides, so the mouse
+    // never writes over a stick the player is holding.
+    const bool pad_look = port == 0 && size >= kbm::kMinReportSize
+                          && (std::abs(report[2] - kbm::kStickRestByte) > kbm::kPadLookDeadBytes
+                              || std::abs(report[3] - kbm::kStickRestByte) > kbm::kPadLookDeadBytes);
+    const std::uint8_t right_x = size > 2 ? report[2] : kbm::kStickRestByte;
+    const std::uint8_t right_y = size > 3 ? report[3] : kbm::kStickRestByte;
     kbm::on_pad(*s_mod, port, report, size, s_tick, s_pad, step);
+    if (pad_look) {
+        report[2] = right_x;
+        report[3] = right_y;
+    }
 }
 
 void load(openrac::Mod& mod) {

@@ -249,6 +249,12 @@ OPENRAC_TELEPORT=30:120:85:40 OPENRAC_SKIP_SCENES=1 OPENRAC_STATE_DUMP=state.jso
   its pad. A `w FRAMES` line after a point waits there that many frames with the stick left alone
   (a fight, a scene), however far the hero is pushed meanwhile. The file's format is at the top of
   [record.cpp](../../port/game/common/frontend/record.cpp); a walk needs only its `p` lines.
+  With the keyboard and mouse mod on the pad's reports (every game that has it built in), a recording
+  holds the pad **after** the mod, as the game reads it: the mouse-driven right stick, WASD's left
+  stick and the buttons the keys press, Deadlocked's D-pad keys included; `OPENRAC_REPLAY` and
+  `OPENRAC_WALK` act on that final report, so the live keyboard and mouse cannot change a replay.
+  The hero's path (`p` lines) needs the game's hero hook (`openrac_game_hero`); Deadlocked's knows
+  levels 1 (the station, the Battledome), 2, 4, 5, 7 and 10.
 - **A test save state** (start a test at a bug's moment instead of replaying minutes of play):
   `OPENRAC_SAVESTATE_SAVE=FRAME:FILE` writes the running game to FILE at the tick boundary of game
   frame FRAME (about 58 MB: guest memory, allocation maps, IOP, interrupt and sound state, the tick
@@ -539,7 +545,7 @@ These variables are read by `openrac-<game>` at run time. Unless said otherwise,
 | `OPENRAC_WATCH` | `ADDRESS:COUNT[:i\|d\|l\|h],...` | Each frame, logs `COUNT` values (at most 32) from each hexadecimal game `ADDRESS`: floats by default, words with the third field `i`, words of an executable's global at the loaded level's copy of it with `d`, words of a level 0 global (`D_L00_`) at the loaded level's copy of it with `l` (`OPENRAC_LDATA`). `COUNT` is decimal. The third field `h` logs one 64-bit hash of `COUNT` words (any count; `100000:2031616:h` is all of RAM from 0x100000 up) in place of the values, to find where two runs' memory first differs. | `port/game/common/program/vsync.cpp` |
 | `OPENRAC_MAP_WATCH` | `1` | rac2 NTSC v1.01: logs `[map watch]` lines when a level's map run list is built and the first frame after it stops adding up to 0x40000, with level, game mode and the changed bytes. The save packs that list, and a damaged one crashes it (T-41). It only reads. | `port/game/rac2/host/tools.c` |
 | `OPENRAC_GUARD` | `FRAME:ADDRESS:BYTES[:SKIP]` | From window frame `FRAME` on, the first write (after `SKIP` of them) into `BYTES` bytes of game memory at `ADDRESS` ends the program with the host's stack, to find what corrupts them. `FRAME` and `SKIP` are decimal, `ADDRESS` and `BYTES` hexadecimal (default 4). | `port/game/common/program/vsync.cpp` |
-| `OPENRAC_TRACE_INPUT` | any (set) | Logs a port's buttons and stick values, at most every 25 frames per port. | `port/game/common/frontend/input.cpp` |
+| `OPENRAC_TRACE_INPUT` | any (set) | Logs a port's buttons and stick values, at most every 25 frames per port: `input frame N port P: buttons ..., right x y, left x y`, the pad as the port read it, before the mods. With a mod on the pad's reports (the keyboard and mouse), `input frame N port P after mods: ...` shows what the game reads (buttons active low: Deadlocked's D-pad Up 0x10, Right 0x20, Down 0x40, Left 0x80), when the buttons change, when a stick does (at most every 5 frames) and every 25 frames. | `port/game/common/frontend/input.cpp` |
 | `OPENRAC_TRACE_CD` | any (set) | Prints each disc read (sector count, start sector, destination address) on stderr. | `port/game/common/lib/cdvd.c` |
 | `OPENRAC_TRACE_MC` | any (set) | Prints each memory card command on stderr: its number, the file or folder (an open file for close, read and write), the mode, port or size, and the result. | `port/game/common/lib/mc.c` |
 | `OPENRAC_TRACE_WAD` | any (set) | Prints each WAD decompression on stderr: its addresses, first four bytes and output size (rac1), or its addresses, compressed and output sizes (rac2, rac4). | `port/game/rac1/host/hand.c`, `port/game/common/lib/wad_routine.c` |

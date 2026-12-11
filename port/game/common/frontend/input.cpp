@@ -8,6 +8,7 @@
 // (skip_after_mods). The events themselves reach platform::Input in frontend.cpp's frame loop.
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -358,6 +359,38 @@ void menus_after_mods(int port, std::uint16_t& buttons) {
     }
 }
 
+void trace_after_mods(int port, const std::uint8_t* report, int size) {
+    static const bool on = env::flag(env::Var::TraceInput);
+    if (!on || g == nullptr || port < 0 || port >= platform::kPadPorts || size < 6) {
+        return;
+    }
+    // Logged when the buttons change, when a stick does (at most every 5 frames, a mouse's look
+    // moves it every frame) and every 25 frames, so that a quiet report is still there to read.
+    struct Last {
+        std::array<std::uint8_t, 6> report{0xff, 0xff, 0x80, 0x80, 0x80, 0x80};
+        std::uint64_t frame = 0;
+    };
+    static Last last[platform::kPadPorts];
+    Last& l = last[port];
+    const bool buttons = report[0] != l.report[0] || report[1] != l.report[1];
+    const bool sticks = !std::equal(report + 2, report + 6, l.report.begin() + 2);
+    if (!buttons && !(sticks && g->index >= l.frame + 5) && g->index < l.frame + 25) {
+        return;
+    }
+    std::copy(report, report + 6, l.report.begin());
+    l.frame = g->index;
+    log::info(
+        "input frame {} port {} after mods: buttons {:#x}, right {} {}, left {} {}",
+        g->index,
+        port,
+        static_cast<std::uint16_t>(report[0] | (report[1] << 8)),
+        report[2],
+        report[3],
+        report[4],
+        report[5]
+    );
+}
+
 void skip_after_mods(int port, std::uint16_t& buttons) {
     // A mod's skip (openrac_api.play_skip: a party's scenes ending together) presses as a map's
     // own skip does.
@@ -508,7 +541,13 @@ bool pad(int port, std::uint16_t* buttons, std::uint8_t analog[4]) {
         }
     }
     if (port == 0) {
-        scripted_pad(*buttons, analog);  // [debug tools] OPENRAC_RECORD, _REPLAY and _WALK
+        // [debug tools] OPENRAC_RECORD, _REPLAY and _WALK. With a mod on the pad's reports (the
+        // keyboard and mouse) they come after the mods instead (scripted_pad_after_mods): a
+        // recording is then the pad the game reads, mouse-driven stick and mod-pressed buttons
+        // included, and a replay is not changed by the mod's live keys and mouse.
+        if (openrac_game_pad_report_hook == nullptr) {
+            scripted_pad(*buttons, analog);
+        }
         program::control::pad(*buttons, analog);  // --control's step and wait
     }
     if (port == 0) {

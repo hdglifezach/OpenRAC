@@ -994,6 +994,8 @@ void openrac_game_pad_after_mods(int port, uint8_t* report, int size) {
                     report[6 + n] = 0;
                 }
             }
+            frontend::scripted_pad_after_mods(port, report, size);  // OPENRAC_RECORD, _REPLAY, _WALK
+            frontend::trace_after_mods(port, report, size);         // OPENRAC_TRACE_INPUT
         }
 #endif
         (void)port;

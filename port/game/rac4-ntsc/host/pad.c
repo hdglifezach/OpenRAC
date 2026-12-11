@@ -7,6 +7,8 @@
  * SetActDirect byte to motor 0 (small, on/off) or 1 (large, speed).
  */
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "openrac/game_host.h"
@@ -24,6 +26,17 @@ enum {
     ACT_COUNT = 2,
     ACT_NONE = 0xFF
 };
+
+/* OPENRAC_TRACE_INPUT: what the game's pad library calls see (the report after the mods, and whether
+ * the game put the pad in analog mode: a pad that is not in it reads its sticks as zero). */
+static int trace_input(void) {
+    static int on = -1;
+    if (on < 0) {
+        const char* v = getenv("OPENRAC_TRACE_INPUT");
+        on = v != NULL && v[0] != 0;
+    }
+    return on;
+}
 
 static int opened(int port, int slot) {
     return port >= 0 && port < 2 && slot == 0 && pads[port].open;
@@ -79,6 +92,16 @@ int func_0013BA20(int port, int slot, int data) { /* scePadRead */
     } else if (!pads[port].pressure) {
         memset(out + 8, 0, 12);
     }
+    if (trace_input() && port == 0) {
+        static unsigned reads;
+        if (reads++ % 100 == 0) {
+            fprintf(stderr,
+                    "[info] rac4 scePadRead %u port %d: analog mode %d, pressure %d, buttons 0x%02x%02x, "
+                    "right %u %u, left %u %u\n",
+                    reads - 1, port, pads[port].analog, pads[port].pressure, out[3], out[2], out[4],
+                    out[5], out[6], out[7]);
+        }
+    }
     return 32;
 }
 
@@ -125,11 +148,18 @@ int func_0013BD50(int port, int slot, int info, int index) { /* scePadInfoMode *
 int func_0013BE88(int port, int slot, int mode, int lock) { /* scePadSetMainMode */
     (void)lock;
     if (!connected(port, slot) || (mode != 0 && mode != 1)) {
+        if (trace_input()) {
+            fprintf(stderr, "[info] rac4 scePadSetMainMode port %d: mode %d refused (connected %d)\n", port,
+                    mode, connected(port, slot));
+        }
         return 0;
     }
     pads[port].analog = (unsigned char)mode;
     if (!mode) {
         pads[port].pressure = 0;
+    }
+    if (trace_input()) {
+        fprintf(stderr, "[info] rac4 scePadSetMainMode port %d: mode %d\n", port, mode);
     }
     return 1;
 }
