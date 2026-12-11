@@ -343,3 +343,19 @@ int func_L01_0056B5B0(int a0) {
     return func_L01_0056B5B0__game(a0);
 }
 
+
+/* func_00155AE0, the multiplayer levels' SIF command setup (func_00460240 calls it as the front end
+ * leaves for a level from 40 on, e.g. 41): once (its flag 0x0016FC40), it fills the client record at
+ * 0x001BB840, adds a handler for SIF command 0x80000018, sends command 0x80000001 to the IOP and spins
+ * until the IOP sets SIF register 1 (sceSifGetSreg(1), the word 0x001A6244), then adds a handler for
+ * 0x80000014 (which clears the flag and the register again). The port has no IOP, so the register
+ * never changes and the front end hung there (level 41, frame ~100). Here the flag and the record's
+ * first word are set as retail sets them and nothing is sent or waited for. */
+int func_00155AE0(int mode) {
+    (void)mode;
+    if (word(0x0016FC40u) == 0) {
+        set_word(0x0016FC40u, 1);
+        set_word(0x001BB840u, 1);
+    }
+    return 0;
+}
