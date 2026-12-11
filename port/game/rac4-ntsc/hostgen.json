@@ -511,6 +511,7 @@
       "func_0013F010": "void (int, int)",
       "func_0044A080": "int (int, int, int, int, int, int, int, int, int, unsigned long long)",
       "func_L00_005B1360": "int (int, int, int, int, int, int, int, int, int, unsigned long long)",
+      "func_L00_0059A378": "int (int, int, int, int, long long)",
       "func_0044A238": "int (int, int, int, int, int, unsigned long long, float, float, float, float)",
       "func_L00_005B1518": "int (int, int, int, int, int, unsigned long long, float, float, float, float)",
       "func_0044A410": "int (int, int, int, int, int, unsigned long long, int, float, float, float, float)",
