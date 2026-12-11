@@ -209,6 +209,12 @@ void rac4_program_probe(void) {
                  * CHALLENGES page lists the records with bit 0 set. Level entry adds bit 2. */
                 first[8] = 3;
                 first[9] = 0;
+                /* The planet's own flags byte at +0x300 of its block: bit 0 exists, bit 1 available (Planet Select
+                 * sets them when the planet unlocks; Dreadzone's is 3 from a new game), bit 3 campaign complete.
+                 * A campaign win (func_L00_005DB7C0 -> func_L00_005DB970) only re-checks a planet's challenges
+                 * (func_L00_005DBE48 sets bit 1 on the dread ones) when that byte has bit 1, so without it the
+                 * dread challenges stayed padlocked after Valix's Let the Light Shine Through. */
+                first[0x300] |= 3;
                 const int defined = level == 2 ? 7 : (level == 4 ? 7 : (level == 7 ? 6 : (level == 10 ? 5 : 1))); /* retail's counts (Catacrom, Sarathos, Valix, Torval) */
                 /* Sarathos's table has seven: its fifth, Search and Destroy, is not listed in retail at the end of the
                  * planet (the dread challenges are Check Me Out and Swamp Fever) and black-screens when forced to start. */
