@@ -26,6 +26,7 @@
 #define SEEN_PICTURES_BYTES 4
 #define CHALLENGES 0x001F87F0u
 #define CHALLENGE_BLOCK 0x304u
+#define BOT_UPGRADES 0x00171B80u
 
 static int loaded_overlay = OPENRAC_OVERLAY_EXE;
 
@@ -178,6 +179,18 @@ void rac4_program_probe(void) {
                         first[i * 12 + 8] = others;
                     }
                 }
+            }
+        }
+        /* The bot upgrades a player has by then: one byte each at 0x00171B80 (the save's copy;
+         * func_0047D368 sets it and the level's bot block). Retail gives two as challenge rewards
+         * (the challenge table's completion record, byte 4): the Hacker (7) for Catacrom's fourth
+         * challenge ("Rise Up"), 9 for Sarathos's fourth. Without the Hacker the bots never offer D-pad Right
+         * at a hacker orb, and Torval's first challenge (its forcefield orbs) cannot be finished. */
+        if (level != 1 && level != 2 && level <= 20) {
+            uint8_t* upgrades = G(BOT_UPGRADES);
+            upgrades[7] = 1;
+            if (level != 4) {
+                upgrades[9] = 1;
             }
         }
         set_word(NEXT_LEVEL, (int32_t)level);
