@@ -169,7 +169,7 @@ void rac4_program_probe(void) {
                  * CHALLENGES page lists the records with bit 0 set. Level entry adds bit 2. */
                 first[8] = 3;
                 first[9] = 0;
-                const int defined = level == 2 ? 7 : (level == 4 ? 6 : (level == 10 ? 5 : 1)); /* retail's counts (Catacrom, Sarathos, Torval) */
+                const int defined = level == 2 ? 7 : (level == 4 ? 6 : (level == 7 ? 6 : (level == 10 ? 5 : 1))); /* retail's counts (Catacrom, Sarathos, Valix, Torval) */
                 /* OPENRAC_RAC4_UNLOCK_CHALLENGES=1 (test aid): every defined challenge is available, so the pause
                  * menu's CHALLENGES page can start any of them (Sarathos's Puma and Landstalker ones). */
                 const char* unlock = openrac_env_string("OPENRAC_RAC4_UNLOCK_CHALLENGES");
