@@ -48,6 +48,7 @@ import release  # noqa: E402
 import variant_check  # noqa: E402
 import ctype  # noqa: E402
 import prep  # noqa: E402
+import unit_protos  # noqa: E402
 from lower import LEVEL_SHORT_MISS, Unit, UnitReport  # noqa: E402
 from program import Function, Program, Signature, callers_of_unprototyped, users_of_unresolved_derived, users_of_vu0_assembly, vu0_moves, _vu0_op, canon, cname, index_unit, prototype, inherit_results, uninherit_void_results, unbacked_results, merge, read_call_copies, read_level_twins, read_places, read_split_places, read_symbols, read_catalogue, params_from_declarations, widen_forwarded, widen_returns  # noqa: E402
 import program as program_module  # noqa: E402  (its NAME_PREFIX)
@@ -148,7 +149,7 @@ def _lower_one(rel: str):
                     " * Its functions are stubs (stubs.c) until it reads. */\n")
         return report
     report.fixes = unit.fixes
-    text = Unit(s["program"], rel, unit.ast, report).emit()
+    text = unit_protos.localize(out, Unit(s["program"], rel, unit.ast, report).emit())
     out.parent.mkdir(parents=True, exist_ok=True)
     if not out.exists() or out.read_text() != text:
         out.write_text(text)
@@ -836,6 +837,7 @@ def write_game_info(program: Program, out: Path, cfg: dict) -> None:
 
 
 def _write(path: Path, text: str) -> None:
+    text = unit_protos.localize(path, text)
     if not path.exists() or path.read_text() != text:
         path.write_text(text)
 
@@ -1341,6 +1343,12 @@ def add_derived_names(cfg: dict, args: argparse.Namespace, source: Path) -> Path
     return derived_table
 
 
+def output_c_names(source: Path, cfg: dict) -> list[str]:
+    """The C files a run writes (--list's), each of which gets its own prototypes (unit_protos.py)."""
+    return [n for n in [generated_name(u) for u in units_of(source, cfg)] + asmc.file_names(cfg) + PROGRAM_FILES
+            if n.endswith(".c")]
+
+
 def print_outputs(source: Path, cfg: dict) -> None:
     """--list: the files a run writes, for the build to depend on."""
     for u in units_of(source, cfg):
@@ -1349,12 +1357,15 @@ def print_outputs(source: Path, cfg: dict) -> None:
         print(name)
     for name in PROGRAM_FILES:
         print(name)
+    for name in unit_protos.listed(output_c_names(source, cfg)):
+        print(name)
 
 
 def is_up_to_date(out: Path, digest: str, source: Path, cfg: dict) -> bool:
     """Whether what a run reads is what the last one wrote from, and its files are all there."""
     stamp = out / "inputs.sha256"
     expected = [generated_name(u) for u in units_of(source, cfg)] + PROGRAM_FILES + ["report.json"]
+    expected += unit_protos.listed(output_c_names(source, cfg))
     return stamp.is_file() and stamp.read_text().strip() == digest and all((out / f).is_file() for f in expected)
 
 
@@ -1974,6 +1985,9 @@ def write_outputs(out: Path, args: argparse.Namespace, cfg: dict, program: Progr
             verified = set((cfg.get("asm") or {}).get("signatures", {})) | set(
                 (cfg.get("asm") or {}).get("copy_signatures", {}))
             extra["result_unjudged"] = sorted(unbacked_results(program, verified))
+    # Each C file's own prototypes (unit_protos.py), now that game_protos.h and the C are written.
+    unit_protos.write_headers(out, [n for n in [generated_name(u) for u in units] + asm_files + PROGRAM_FILES
+                                    if n.endswith(".c")])
     (out / "units.txt").write_text("".join(generated_name(u) + "\n" for u in units)
                                    + "".join(f + "\n" for f in asm_files))
     return write_report(out, reports, program, extra, cfg.get("title", cfg.get("name", "")))

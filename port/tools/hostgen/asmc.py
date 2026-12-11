@@ -60,6 +60,7 @@ import asmext
 import ctype
 import levels_dump
 import retail
+import unit_protos
 from lower import FnReport, Unit, UnitReport, Unsupported, _Fn, hexaddr, LEVEL_NAME
 from program import Function, Program, Signature, call_copy as program_call_copy, call_copy_expr, canon, cname, inherit_results, prototype
 
@@ -3562,8 +3563,8 @@ def write_files(out: Path, cfg: dict, results: dict[str, Result], game: str,
                 " return openrac_ps2s_key(b) < openrac_ps2s_key(a) ? b : a; }"] if name == "asm_shadows.c" else []
         if not lead and any("openrac_ps2" in t for t in chunk):
             lead = ps2_lead
-        text = "\n".join(head[:2] + lead + head[2:] + chunk) + "\n"
         path = out / name
+        text = unit_protos.localize(path, "\n".join(head[:2] + lead + head[2:] + chunk) + "\n")
         if not path.exists() or path.read_text() != text:
             path.write_text(text)
     return names
