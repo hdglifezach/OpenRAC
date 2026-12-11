@@ -1563,7 +1563,15 @@ class Translator:
             # A jal that differs between this function's places (call_copies.tsv): the running copy's.
             # Through the registers: the copy's own function may take more than the name's.
             self.unit.fn.uses_self = True
-            return self.indirect(call_copy_expr(call_copy), target if at is None else at,
+            expr = call_copy_expr(call_copy)
+            size = getattr(self.program, "sizes", {}).get(self.unit.fn.code)
+            if at is not None and self.home >= 0 and size and 0 <= at - self.entry_addr < size:
+                # This jal by its own place in the copy translated, not by the target the row's
+                # canonical copy calls: that copy may call it from several jals where the other
+                # copies call different functions (guest.h, openrac_call_at_copy).
+                expr = (f"openrac_call_at_copy({self.home}, {hx(self.entry_addr)}, {size}u, openrac_self_, "
+                        f"{at - self.entry_addr}u, {expr})")
+            return self.indirect(expr, target if at is None else at,
                                  wide_result=self.wide_call_results and ret in WIDE)
         elif (wrapped := self._folded_wrapper_call(target, sym)) is not None:
             # A wrapper the catalogue folded across the levels although its copies call different

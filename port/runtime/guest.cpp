@@ -4204,6 +4204,28 @@ gaddr openrac_call_in_copy(int from, gaddr canon, uint32_t size, gaddr self, gad
 }
 
 // NOLINTNEXTLINE(readability-function-size): guest.h's C API fixes its six parameters
+gaddr openrac_call_at_copy(
+    int from, gaddr canon, uint32_t size, gaddr self, uint32_t offset, gaddr fallback
+) {
+    thread_local AnswerCache<int, int, gaddr, std::uint32_t, gaddr, std::uint32_t> answers;
+
+    return answers.remember({current_overlay(), from, canon, size, self, offset}, [&] {
+        const int overlay = current_overlay();
+        CopyQuery q{from, canon, size, self, fallback};
+        q.self = place_of(q, overlay);
+
+        // No place, or past the copy: the fallback.
+        if (q.self == 0 || offset >= size) {
+            return fallback;
+        }
+
+        // The running copy's own jal at the translated one's place.
+        const std::uint32_t mine = code_word(q.self + offset);
+        return (mine >> 26) == 3 ? jal_target(q.self, mine) : fallback;
+    });
+}
+
+// NOLINTNEXTLINE(readability-function-size): guest.h's C API fixes its six parameters
 gaddr openrac_hook_in_copy(
     gaddr exe_fn, uint32_t size, int home, gaddr home_fn, gaddr stub, uint32_t k
 ) {
