@@ -87,11 +87,8 @@ follow camera.
 
 Deadlocked's D-pad keys are rebindable like the others (the launcher's Mods tab,
 Keyboard and mouse, D-pad), two binds each; they press the D-pad only in play
-(in menus the arrows are the menu keys below). In a vehicle (the hoverbike, the
-Puma) the mouse's sideways motion steers: it is held and eases back to the
-centre, so a swipe is a turn. Mounted on a turret the mouse aims with the left
-stick, which is what the turret reads. A controller's right stick pushed out of
-its rest always turns the camera, whatever the mouse does.
+(in menus the arrows are the menu keys below). A controller's right stick pushed
+out of its rest always turns the camera, whatever the mouse does.
 
 In menus: arrows, WASD or the wheel move; Enter or left click confirm;
 Escape, Backspace or right click go back; E is Circle. Space, Enter or Escape
