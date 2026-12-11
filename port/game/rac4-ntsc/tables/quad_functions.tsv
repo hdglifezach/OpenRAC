@@ -3377,6 +3377,7 @@ func_L01_004F1258	a0,a1,a2,a3
 func_L01_004F2448	a0,a1,a2,a3
 func_L01_004F29E0	a0,a1,a2,a3
 func_L01_004F2C78	a0,a1,a2,a3
+func_L01_004F3028	a0
 func_L01_004F2F20	a0,a1,a2,a3
 func_L01_004F3818	a0,a1,a2,a3
 func_L01_004F4BB8	a0,a1,a2,a3
