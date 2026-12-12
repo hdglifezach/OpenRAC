@@ -260,12 +260,12 @@ void watch_blanks() {
     std::thread([] {
         for (;;) {
             std::this_thread::sleep_for(std::chrono::milliseconds(500));
-            if (now_ms() - g_last_blank.load() <= g_stuck_seconds * 1000) {
+            if (now_ms() - g_stuck.last_blank.load() <= g_stuck.seconds * 1000) {
                 continue;
             }
             const auto base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
             std::fprintf(stderr, "[error] stuck: no vertical blank for %ld seconds; samples of the game's stack (module base %llx)\n",
-                         g_stuck_seconds, static_cast<unsigned long long>(base));
+                         g_stuck.seconds, static_cast<unsigned long long>(base));
             for (int sample = 0; sample < 6; ++sample) {
                 SuspendThread(game_thread);
                 CONTEXT context{};
