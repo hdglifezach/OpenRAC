@@ -31,6 +31,7 @@
 #include "common/log.h"
 #include "common/stats.h"
 #include "debug_menu.h"
+#include "game/common/frontend/test_menu.h"
 #include "debug_overlay.h"
 #include "enhanced/game/scripted_moby_colour.h"
 #include "exit_menu.h"
@@ -737,6 +738,7 @@ void close() {
             renderer::ui::fps_counter::release();
             renderer::ui::touch_overlay::release();
             debug_menu::release();
+            test_menu::release();
             mod_menu::release();
             mod_overlay::release();
             release_photo_targets(g->render.photo_dof);

@@ -39,6 +39,7 @@
 #include "common/slow_cpu.h"
 #include "common/stats.h"
 #include "debug_menu.h"
+#include "game/common/frontend/test_menu.h"
 #include "debug_overlay.h"
 #include "frame_pacing.h"
 #include "frontend.h"
@@ -982,6 +983,7 @@ void present_frame(FramePresentation& output) {
             aspect
         );
         debug_menu::draw(shown, width, height);
+        test_menu::draw(shown, width, height);
         run_graphics(
             [&] {
                 mod_menu::draw(shown, width, height);
@@ -1393,7 +1395,8 @@ int between(std::chrono::steady_clock::time_point next_tick) {
             if (event.type == SDL_EVENT_QUIT) {
                 return -1;
             }
-            const bool consumed = window_key(event) || debug_overlay::event(event)
+            const bool consumed = window_key(event) || test_menu::event(event)
+                                  || debug_overlay::event(event)
                                   || debug_menu::event(event, openrac_game_loaded_overlay());
             debug_overlay::camera_debug_event(event);
             if (consumed) {
@@ -1446,7 +1449,7 @@ void note_between(int frames, double work, double entered_late, double set_late)
 // events read, until it lets a tick through. False once the window was closed.
 bool hold() {
     // Not held: the tick runs. One answer a call, so a step it lets through runs exactly one tick.
-    if (!debug_overlay::holding()) {
+    if (!debug_overlay::holding() && !test_menu::holding()) {
         return true;
     }
     // Pausing requires a complete presented frame before the debug UI reads it.
@@ -1478,7 +1481,8 @@ bool hold() {
             if (event.type == SDL_EVENT_QUIT) {
                 return false;
             }
-            const bool consumed = window_key(event) || debug_overlay::event(event);
+            const bool consumed =
+                window_key(event) || test_menu::event(event) || debug_overlay::event(event);
             debug_overlay::camera_debug_event(event);
             if (consumed) {
                 continue;
@@ -1493,6 +1497,7 @@ bool hold() {
         const bool dump = renderer::g_dump_draws;
         renderer::g_dump_draws = false;
         g_held = true;
+        test_menu::held_picture();
         draw_kept(false);
         const bool displayed = finish_render();
         if (!displayed) {
@@ -1510,7 +1515,7 @@ bool hold() {
             )
         );
         // Let go (resumed, or a step): the next tick runs.
-        if (!debug_overlay::holding()) {
+        if (!debug_overlay::holding() && !test_menu::holding()) {
             break;
         }
     }

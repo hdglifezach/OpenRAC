@@ -42,6 +42,7 @@
 #include "common/profiler.h"
 #include "common/stats.h"
 #include "debug_menu.h"
+#include "game/common/frontend/test_menu.h"
 #include "debug_overlay.h"
 #include "scene/gold_case_preview.h"
 #include "scene/pickup_preview.h"
@@ -1081,7 +1082,8 @@ bool read_window_events() {
         if (event.type == SDL_EVENT_QUIT) {
             return false;
         }
-        const bool consumed = window_key(event) || debug_overlay::event(event)
+        const bool consumed = window_key(event) || test_menu::event(event)
+                              || debug_overlay::event(event)
                               || debug_menu::event(event, openrac_game_loaded_overlay());
         debug_overlay::camera_debug_event(event);
         if (consumed) {
@@ -1106,6 +1108,8 @@ bool read_window_events() {
         apply_settings();
     }
     debug_menu::update(openrac_game_loaded_overlay(), g->index);
+    // The test menu (OPENRAC_TEST_MENU=1): a challenge it was asked to start, and its switches.
+    test_menu::update();
     // A start or travel a mod asked for (interface 1.8), where the developer menu starts a level.
     mods::play_update();
     debug_overlay::meat_proxy_review_update();

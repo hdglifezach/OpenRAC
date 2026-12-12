@@ -58,6 +58,7 @@
 #include "common/stats.h"
 #include "common/system_info.h"
 #include "mods.h"
+#include "openrac/test_menu_host.h"
 #include "openrac/ee.h"
 #include "openrac/elf.h"
 #include "openrac/game_host.h"
@@ -251,6 +252,7 @@ const struct openrac_map_config* openrac_game_destinations = nullptr;
 unsigned openrac_game_destination_count = 0;
 int openrac_game_active_destination = -1;
 unsigned openrac_game_mods_generation = 0;
+const openrac_test_menu_game* openrac_game_test_menu = nullptr;
 
 void openrac_game_select_destination(int index) {
     if (index < -1 || index >= static_cast<int>(openrac_game_destination_count)) {
