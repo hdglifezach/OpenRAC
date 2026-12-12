@@ -216,6 +216,35 @@ static int start_after_load(int i, int c) {
     return 1;
 }
 
+/* Each VIF1 chain and tick over the front end (program.c's probe, tick): while a pick waits for the
+ * loaded save, the next level word is held at the pick's level, so the save leaves for it (Load
+ * Game does not go through request_level_change). */
+void rac4_test_menu_front_end_probe(void) {
+    if (after_load.place < 0 || openrac_game_loaded_overlay() != OPENRAC_OVERLAY_EXE
+        || after_load.challenge >= challenges(after_load.place)) {
+        return;
+    }
+    const int32_t level = places[after_load.place].level;
+    memcpy(G(NEXT_LEVEL), &level, 4);
+}
+
+/* program.c, as the front end leaves for a level (func_001579A0, before the program is copied): the
+ * pick's records go on top of the loaded save. */
+void rac4_test_menu_leaving_front_end(void) {
+    if (after_load.place < 0 || openrac_game_loaded_overlay() != OPENRAC_OVERLAY_EXE) {
+        return;
+    }
+    const int i = after_load.place, c = after_load.challenge;
+    after_load.place = after_load.challenge = -1;
+    int32_t current;
+    memcpy(&current, G(CURRENT_LEVEL), 4);
+    fprintf(stderr, "[info] rac4 test menu: the loaded save leaves the front end for level %d (pick: level %d)\n",
+            (int)current, places[i].level);
+    if (c >= 0 && c < challenges(i) && current == places[i].level) {
+        start(i, c);
+    }
+}
+
 /* func_0045CA60, the front end's request_level_change (libraries.tsv wrap): in a game the menu
  * started again after loading the card's slot, the save's own request (its level, after the load)
  * is turned into the pick's, with the pick's records set as start does, so the player arrives with
@@ -343,6 +372,7 @@ static void infinite_ammo(int on, int overlay) {
 
 static void tick(int god, int ammo) {
     const int overlay = openrac_game_loaded_overlay();
+    rac4_test_menu_front_end_probe();
     if (pending.level > 0) {
         ++pending.ticks;
         if (overlay == pending.level) {

@@ -101,7 +101,9 @@ static int hero(float position[3], float rotation[3], int32_t* state) {
     return 1;
 }
 
-void rac4_test_menu_install(void); /* host/test_menu.c: OPENRAC_TEST_MENU=1 */
+void rac4_test_menu_install(void);           /* host/test_menu.c: OPENRAC_TEST_MENU=1 */
+void rac4_test_menu_front_end_probe(void);    /* host/test_menu.c */
+void rac4_test_menu_leaving_front_end(void);  /* host/test_menu.c */
 
 void rac4_install_front_end(void) {
     openrac_game_front_end = &front_end;
@@ -161,6 +163,9 @@ int func_001579A0(void) {
         openrac_guest_set_relocation(0, 0, PROGRAM_GP, NULL, 0, 0);
         openrac_guest_set_level_range(PROGRAMS_LOW, PROGRAMS_HIGH);
     }
+    if (loaded_overlay == OPENRAC_OVERLAY_EXE) {
+        rac4_test_menu_leaving_front_end(); /* a test-menu pick waiting for a loaded save */
+    }
     const int entry = func_001579A0__game();
     const int level = word(CURRENT_LEVEL);
     loaded_overlay = level >= 0 && level < LEVELS ? level : OPENRAC_OVERLAY_EXE;
@@ -189,6 +194,7 @@ void openrac_game_restore_overlay(int overlay) {
 #define DIRECT_FRAME 1000
 
 void rac4_program_probe(void) {
+    rac4_test_menu_front_end_probe();
     static long frame = -1, level;
     static long sent;
     if (frame < 0) {
