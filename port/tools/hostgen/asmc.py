@@ -374,13 +374,17 @@ class Translator:
         """Whether a call to target runs the callee's code in place: a function with no C whose
         assembly is here and which reads, before writing, a register no caller passes arguments
         in (on its own it could not be translated)."""
+        # asm.in_place first, and never from the cache: the signature rounds (run's prepare_all)
+        # look at every call before the translated functions take their places (index_places), when
+        # _name_at knows no name for a routine that has only assembly, and the cache kept that
+        # "no" for the translation itself (rac4's func_0044C5E8 hands its packet pointer back in
+        # $at: func_0044BFA8 then wrote its packets at address 0, seen in game code).
+        if self.at(target) is not None and self._name_at(target) in self.in_place:
+            return True
         key = (id(self.index), self.home, target)
         cache = Translator._inline_cache
         if key in cache:
             return bool(cache[key])
-        if self.at(target) is not None and self._name_at(target) in self.in_place:
-            cache[key] = True
-            return True
         if self._is_other_entry(target) or self.at(target) is None:
             cache[key] = False
             return False
