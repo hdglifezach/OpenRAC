@@ -30,7 +30,7 @@ namespace openrac::frontend::test_menu {
 
 namespace {
 
-constexpr int kSwitches = 3;  // God mode, Infinite ammo, Save state (F8), under the places
+constexpr int kSwitches = 4;  // God mode, Infinite ammo, Kill all enemies, Save state (F8)
 constexpr int kVisibleRows = 20;
 
 struct Scripted {
@@ -48,6 +48,7 @@ struct State {
     bool god = false, ammo = false;
     int start_place = -1, start_challenge = -1;  // a start for the next tick
     bool save_wanted = false;
+    bool kill_wanted = false;
     bool select_held = false;  // a pad's Select (Back), for Select+R1
     // The key that closed the menu: the game stays held until it is let go, so the game never
     // sees it (L is the right stick's right in the port's own keys, Enter and Esc are buttons).
@@ -283,6 +284,44 @@ void start_from_env() {
     }
 }
 
+void ask_kill() {
+    if (game()->kill_all == nullptr) {
+        s.line = "Kill all enemies is not there for this game";
+        return;
+    }
+    s.kill_wanted = true;
+    s.line = "Kill all enemies";
+    set_open(false);
+}
+
+// OPENRAC_TEST_KILL_ALL=FRAME[,FRAME...] or every:N[@START]: due at window frame `frame`?
+bool kill_due(std::uint64_t frame) {
+    static bool read = false;
+    static std::vector<std::uint64_t> frames;
+    static std::uint64_t every = 0, from = 0;
+    if (!read) {
+        read = true;
+        const char* v = openrac_env_string("OPENRAC_TEST_KILL_ALL");
+        const std::string all = v != nullptr ? v : "";
+        if (all.rfind("every:", 0) == 0) {
+            every = std::strtoull(all.c_str() + 6, nullptr, 10);
+            const std::size_t at = all.find('@');
+            from = at != std::string::npos ? std::strtoull(all.c_str() + at + 1, nullptr, 10) : every;
+        } else {
+            std::size_t at = 0;
+            while (at < all.size()) {
+                frames.push_back(std::strtoull(all.c_str() + at, nullptr, 10));
+                const std::size_t comma = all.find(',', at);
+                at = comma == std::string::npos ? all.size() : comma + 1;
+            }
+        }
+    }
+    if (every > 0) {
+        return frame >= from && (frame - from) % every == 0;
+    }
+    return std::find(frames.begin(), frames.end(), frame) != frames.end();
+}
+
 void ask_save() {
     if (!mods::hotkey_savestate_enabled()) {
         s.line = "Save state needs OPENRAC_SAVESTATE_HOTKEY_DIR";
@@ -311,6 +350,7 @@ void choose() {
         switch (s.cursor - places) {
             case 0: toggle_god(); return;
             case 1: toggle_ammo(); return;
+            case 2: ask_kill(); return;
             default: ask_save(); return;
         }
     }
@@ -405,6 +445,8 @@ renderer::ui::Canvas make_picture() {
                 } else if (k == 1) {
                     text = std::string("Infinite ammo: ") + (s.ammo ? "ON" : "off") + "   [I]";
                     colour = s.ammo ? kOn : kText;
+                } else if (k == 2) {
+                    text = "Kill all enemies   [B]";
                 } else {
                     text = "Save state   [F8]";
                 }
@@ -471,6 +513,11 @@ bool event(const SDL_Event& e) {
             set_open(true);
             return true;
         }
+        if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_B
+            && game()->kill_all != nullptr) {
+            s.kill_wanted = true;  // B: Kill all enemies without opening the menu
+            return true;
+        }
         return false;
     }
     // Open: releases still go to the game (a button let go stays let go); presses are the menu's.
@@ -507,6 +554,9 @@ bool event(const SDL_Event& e) {
             case SDLK_F8:
                 if (!e.key.repeat) ask_save();
                 break;
+            case SDLK_B:
+                if (!e.key.repeat) ask_kill();
+                break;
             default: break;
         }
         if (!s.open) {
@@ -533,9 +583,18 @@ bool event(const SDL_Event& e) {
     return false;
 }
 
-void update() {
+void update(std::uint64_t frame) {
     if (!enabled()) {
         return;
+    }
+    if (kill_due(frame) && game()->kill_all != nullptr) {
+        s.kill_wanted = true;
+        log::info("test menu: OPENRAC_TEST_KILL_ALL at frame {}", frame);
+    }
+    if (s.kill_wanted) {
+        s.kill_wanted = false;
+        game()->kill_all();
+        debug_overlay::notify({.id = "test_menu", .title = "Kill all enemies", .seconds = 2.0});
     }
     advance_clock();
     start_from_env();

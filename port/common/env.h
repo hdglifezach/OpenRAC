@@ -239,6 +239,7 @@ enum class Var : std::uint16_t {
     SunTimingDetail,
     Teleport,
     TemporalUpscaler,
+    TestKillAll,
     TestMenu,
     TestMenuKeys,
     TestMenuNopause,

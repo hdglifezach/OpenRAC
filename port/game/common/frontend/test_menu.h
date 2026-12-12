@@ -31,8 +31,9 @@ bool enabled();
 // A window event: true if the menu took it (the game does not see it).
 bool event(const SDL_Event& event);
 
-// Once a tick, on the game's thread: runs a start the menu asked for and the switches.
-void update();
+// Once a tick, on the game's thread (`frame`: the window's frame counter): runs a start the menu
+// asked for, the switches and Kill all enemies (B, the menu's row, OPENRAC_TEST_KILL_ALL).
+void update(std::uint64_t frame);
 
 // The menu holds the game (paused while it is open).
 bool holding();

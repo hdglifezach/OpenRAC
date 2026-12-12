@@ -27,6 +27,9 @@ typedef struct openrac_test_menu_game {
     /* In a game started again by the menu after loading the card's slot (OPENRAC_TEST_MENU_SLOT): the
      * pick to make when the loaded save asks for its level (1 taken). May be NULL. */
     int (*start_after_load)(int place, int challenge);
+    /* Kill all enemies: every live moby of the level gets lethal damage through the game's own damage
+     * path (spread over the next ticks). May be NULL. */
+    void (*kill_all)(void);
     /* Once a tick (game thread): the cheats switched on, and any work a start left for later. */
     void (*tick)(int god, int ammo);
 } openrac_test_menu_game;

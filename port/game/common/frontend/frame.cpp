@@ -1109,7 +1109,7 @@ bool read_window_events() {
     }
     debug_menu::update(openrac_game_loaded_overlay(), g->index);
     // The test menu (OPENRAC_TEST_MENU=1): a challenge it was asked to start, and its switches.
-    test_menu::update();
+    test_menu::update(g->index);
     // A start or travel a mod asked for (interface 1.8), where the developer menu starts a level.
     mods::play_update();
     debug_overlay::meat_proxy_review_update();

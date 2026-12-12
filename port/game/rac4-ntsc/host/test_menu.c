@@ -18,6 +18,7 @@
  * maximum (player + 0x2F24) every tick. Infinite ammo: every owned weapon slot's ammo halfword
  * (0x44-byte slots from 0x001D49C0, +0 level halfword, 0xFFFF = not owned, +2 ammo) is kept at the
  * most it held since the switch went on (work/testteam/lane_weaponup.md: only the halfword). */
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -266,6 +267,173 @@ void func_0045CA60(int a0, int a1, int a2) {
     func_0045CA60__game(a0, a1, a2);
 }
 
+/* ---- Kill all enemies ----
+ * Through the game's own damage path: mobyCollDamageDirect (level 0's func_L00_005E8398; libdl's
+ * name) queues a hit in the game's 64-entry damage ring and puts its index in the moby's damage
+ * slot (+0x2C); the moby's own update then takes it as it takes a weapon hit, so wave managers,
+ * kill counters, drops and death triggers see a real kill. The hit is Ratchet's (damager = his moby,
+ * flags 0x801 as a Dual Viper shot); he, his bots, what he rides and the Battledome's lava tiles are skipped, and
+ * whatever does not take damage from him takes none; bosses in a phase that takes none take none. Every live moby with
+ * pvars gets one, at most 40 a tick (the ring holds 64), over the level's moby list (level 0's first
+ * / end words 0x00222454 / 0x00222470, 0x100-byte mobys; state +0x20, -1 ends the list). */
+#define MOBY_FIRST_L00 0x00222454u
+#define MOBY_END_L00 0x00222470u
+#define MOBY_SIZE 0x100u
+#define MOBY_STATE 0x20u
+#define MOBY_DAMAGE_SLOT 0x2Cu
+#define MOBY_PVARS 0xACu
+#define MOBY_CLASS 0xBCu
+#define DAMAGE_DIRECT_L00 0x005E8398u
+#define KILLS_PER_TICK 40
+/* Never hit: Ratchet's two combat bots (class 9867) and the Battledome's lava tiles and spikes (8432,
+ * the path to the dome). The bots can still be downed by the blasts of the enemies dying around them
+ * (seen in the Battledome check; D-pad Down resurrects them, as after any fight). */
+static int spared(int16_t cls) {
+    return cls == 9867 || cls == 8432;
+}
+#define KILL_RAM_END 0x02000000u
+
+static struct {
+    int passes;   /* passes over the list still to make */
+    gaddr next;   /* the next moby of this pass */
+    gaddr in;     /* the hit (MobyColDamageIn) in guest memory */
+    int hit, level, near_logged;
+} kill;
+
+static void kill_all(void) {
+    kill.passes = 2; /* a second pass catches what the first one's deaths spawned */
+    kill.next = 0;
+    kill.hit = 0;
+    fprintf(stderr, "[info] rac4 test menu: kill all enemies on level %d\n", openrac_game_loaded_overlay());
+}
+
+static int32_t word_at(gaddr at) {
+    int32_t v;
+    memcpy(&v, G(at), 4);
+    return v;
+}
+
+/* Ratchet's moby: the one standing where the hero is (openrac_game_hero), else none. */
+static gaddr hero_moby(gaddr first, gaddr end) {
+    /* Ratchet's class, as seen on a level whose hero block is known; it finds him on the others. */
+    static int16_t hero_class = -1;
+    float place[3], turn[3];
+    int32_t state;
+    if (openrac_game_hero == NULL || !openrac_game_hero(place, turn, &state)) {
+        for (gaddr m = first; hero_class >= 0 && m < end; m += MOBY_SIZE) {
+            const int8_t st = (int8_t)*(uint8_t*)G(m + MOBY_STATE);
+            if (st == -1) {
+                break;
+            }
+            int16_t cls;
+            memcpy(&cls, G(m + MOBY_CLASS), 2);
+            if (st >= 0 && cls == hero_class) {
+                return m;
+            }
+        }
+        return 0;
+    }
+    for (gaddr m = first; m < end; m += MOBY_SIZE) {
+        const int8_t st = (int8_t)*(uint8_t*)G(m + MOBY_STATE);
+        if (st == -1) {
+            break;
+        }
+        float p[3];
+        memcpy(p, G(m + 0x10u), sizeof p);
+        if (st >= 0 && p[0] == place[0] && p[1] == place[1] && p[2] == place[2]) {
+            memcpy(&hero_class, G(m + MOBY_CLASS), 2);
+            return m;
+        }
+    }
+    for (gaddr m = first; hero_class >= 0 && m < end; m += MOBY_SIZE) { /* mid-respawn or a scene */
+        const int8_t st = (int8_t)*(uint8_t*)G(m + MOBY_STATE);
+        if (st == -1) {
+            break;
+        }
+        int16_t cls;
+        memcpy(&cls, G(m + MOBY_CLASS), 2);
+        if (st >= 0 && cls == hero_class) {
+            return m;
+        }
+    }
+    return 0;
+}
+
+static void kill_step(int overlay) {
+    if (kill.passes <= 0 || overlay < 1 || overlay > 75) {
+        return;
+    }
+    const gaddr first = (gaddr)word_at(openrac_relocate_level_data(0, MOBY_FIRST_L00));
+    const gaddr end = (gaddr)word_at(openrac_relocate_level_data(0, MOBY_END_L00));
+    if (first == 0 || end <= first || end > KILL_RAM_END || (end - first) % MOBY_SIZE != 0) {
+        fprintf(stderr, "[info] rac4 test menu: kill all: no moby list on level %d\n", overlay);
+        kill.passes = 0;
+        return;
+    }
+    const gaddr hero = hero_moby(first, end);
+    if (hero == 0) {
+        fprintf(stderr, "[info] rac4 test menu: kill all: Ratchet's moby not found on level %d; nothing done\n", overlay);
+        kill.passes = 0;
+        return;
+    }
+    if (kill.in == 0) {
+        kill.in = openrac_guest_static(0x40);
+    }
+    uint8_t* in = (uint8_t*)G(kill.in);
+    memset(in, 0, 0x40);
+    const float lethal = 100000.0f;
+    const uint32_t damager = hero, flags = 0x801u;
+    memcpy(in + 0x10, &damager, 4);
+    memcpy(in + 0x14, &flags, 4);
+    memcpy(in + 0x1C, &lethal, 4);
+    const gaddr direct = openrac_relocate_level_code(0, DAMAGE_DIRECT_L00);
+    if (kill.next < first || kill.next >= end) {
+        kill.next = first;
+    }
+    int done = 0;
+    for (; kill.next < end && done < KILLS_PER_TICK; kill.next += MOBY_SIZE) {
+        const gaddr m = kill.next;
+        const int8_t st = (int8_t)*(uint8_t*)G(m + MOBY_STATE);
+        if (st == -1) {
+            kill.next = end;
+            break;
+        }
+        if (st < 0 || m == hero || (gaddr)word_at(m + MOBY_PVARS) == 0
+            || *(uint8_t*)G(m + MOBY_DAMAGE_SLOT) != 0xFFu) {
+            continue; /* dead or free, Ratchet, nothing to hit, or a hit already waiting */
+        }
+        /* His bots (class 9867) take his hits (the first Battledome check downed them), and so would
+         * whatever he stands in or holds (a vehicle he rides: within a unit of him). */
+        int16_t cls;
+        memcpy(&cls, G(m + MOBY_CLASS), 2);
+        float p[3], h[3];
+        memcpy(p, G(m + 0x10u), sizeof p);
+        memcpy(h, G(hero + 0x10u), sizeof h);
+        const float dx = p[0] - h[0], dy = p[1] - h[1], dz = p[2] - h[2];
+        if (spared(cls) || dx * dx + dy * dy + dz * dz < 1.0f) {
+            continue;
+        }
+        if (dx * dx + dy * dy + dz * dz < 100.0f && kill.near_logged < 20) {
+            ++kill.near_logged; /* what stands near him, for checking what the hit spares */
+            fprintf(stderr, "[info] rac4 test menu: kill all hits moby 0x%08x class %d at %.1f units from Ratchet\n", (unsigned)m, (int)cls,
+                    (double)sqrtf(dx * dx + dy * dy + dz * dz));
+        }
+        const uint64_t ints[8] = {m, kill.in, 0, 0, 0, 0, 0, 0};
+        const float floats[8] = {0};
+        float result = 0.0f;
+        (void)openrac_guest_call_regs(direct, ints, floats, &result, 0);
+        ++done;
+        ++kill.hit;
+    }
+    if (kill.next >= end) {
+        fprintf(stderr, "[info] rac4 test menu: kill all: %d mobys hit on level %d (hero moby 0x%08x, damage fn 0x%08x)\n",
+                kill.hit, overlay, (unsigned)hero, (unsigned)direct);
+        kill.hit = 0;
+        kill.next = 0;
+        --kill.passes;
+    }
+}
+
 /* The loaded level's player health float, or 0 when the level's player block is not known. */
 static gaddr health_of(int level) {
     switch (level) {
@@ -401,6 +569,7 @@ static void tick(int god, int ammo) {
             pending.level = 0;
         }
     }
+    kill_step(overlay);
     if (overlay == OPENRAC_OVERLAY_EXE || overlay < 1 || overlay > 20) {
         infinite_ammo(0, overlay);
         return;
@@ -420,13 +589,15 @@ static const openrac_test_menu_game game = {
     .place_note = place_note,
     .start = start,
     .start_after_load = start_after_load,
+    .kill_all = kill_all,
     .tick = tick,
 };
 
 /* From rac4_install_front_end (program.c). */
 void rac4_test_menu_install(void) {
     const char* v = openrac_env_string("OPENRAC_TEST_MENU");
-    if (v != NULL && v[0] == '1') {
+    const char* kill_env = openrac_env_string("OPENRAC_TEST_KILL_ALL");
+    if ((v != NULL && v[0] == '1') || (kill_env != NULL && kill_env[0] != '\0')) {
         openrac_game_test_menu = &game;
         fprintf(stderr, "[info] rac4 test menu: on (press L or Select+R1 in game)\n");
     }
