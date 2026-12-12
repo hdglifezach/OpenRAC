@@ -990,6 +990,8 @@
       "func_L06_005802B8": "float (int, int, int)",
       "func_L08_0058A858": "float (int, int, int)",
       "func_L02_005880B0": "float (int, int, int, int, int, int, float)",
+      "func_L05_005ADD20": "float (float)",
+      "func_L41_00540588": "float (int, int)",
       "func_L10_005951D0": "float (void)",
       "func_L05_005ADD68": "float (int, int)",
       "func_L15_005A5EC0": "float (int, int)",
