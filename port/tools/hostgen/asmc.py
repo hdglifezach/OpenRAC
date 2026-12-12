@@ -2691,7 +2691,8 @@ class Translator:
             # when this function reads or writes an upper half of $a0-$a3 outside those hand-overs.
             held = re.search(r"\bh[4-7]\b", re.sub(r"openrac_guest_hi_args\[\d\] = h\d;", "", "\n".join(body)))
             los = " ".join(f"openrac_guest_quad_args[{k}] = {self.R(r)};" for k, r in enumerate(ARG_REGS[:4]))
-            body = [line.replace("/*QUADLO*/", f"{los} openrac_guest_quad_pending = 1;" if held else "")
+            # Pending 2: for the function the call reaches only (openrac_guest_last_fn), which may be C.
+            body = [line.replace("/*QUADLO*/", f"{los} openrac_guest_quad_pending = 2;" if held else "")
                     .replace("/*QUADLO_END*/", "openrac_guest_quad_pending = 0;" if held else "") for line in body]
         text = "\n".join(body)
         gprs = sorted({int(m) for m in re.findall(r"\br(\d+)\b", text)} | {29, 31})
@@ -2743,6 +2744,12 @@ class Translator:
             if taken:
                 setup.append(f"    if (openrac_guest_hi_pending) {{ {' '.join(taken)} }}")
             setup.append("    openrac_guest_hi_pending = 0;")
+        if self.quad_functions and f.symbol not in self.quad_functions:
+            # The lower halves a call through a code address hands on are for a quad function only
+            # (taken below). Any other callee drops them at once, as it drops the upper halves above:
+            # left pending, a quad function it reaches without handing on its own (through a code
+            # address from a function that holds no upper half) took them as its arguments.
+            setup.append("    openrac_guest_quad_pending = 0;")
         ni = nf = 0
         stacked: list[str] = []
         for k, t in enumerate(sig.params):
@@ -2777,9 +2784,14 @@ class Translator:
         if f.symbol in self.quad_functions:
             # asm.quad_functions: a direct caller's whole 64-bit low halves of $a0-$a3, which the
             # `int` parameters above sign-extended from their low words (a quaternion's y lane).
+            # A call through a code address (pending 2) hands them to the function it reached, which
+            # may be C that then calls this one directly: Sarathos's camera mode update, reached by
+            # func_L00_0059C158 from its table at 0x004EEE00, handed this function that call's
+            # registers, and after Load Game or a warp the camera stopped following Ratchet.
             taken = [f"r{r} = openrac_guest_quad_args[{k}];" for k, r in enumerate(ARG_REGS[:4]) if r in gprs]
             if taken:
-                setup.append(f"    if (openrac_guest_quad_pending) {{ {' '.join(taken)} }}")
+                mine = f"(openrac_guest_quad_pending == 1 || (openrac_guest_quad_pending == 2 && openrac_guest_last_fn == (openrac_host_fn){cname(f.symbol)}))"
+                setup.append(f"    if {mine} {{ {' '.join(taken)} }}")
             setup.append("    openrac_guest_quad_pending = 0;")
         if stacked:
             # A whole number of quadwords: $sp stays aligned, as the quadword stores under it need
