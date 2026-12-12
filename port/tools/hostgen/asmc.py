@@ -2768,6 +2768,10 @@ class Translator:
             if taken:
                 setup.append(f"    if (openrac_guest_hi_pending) {{ {' '.join(taken)} }}")
             setup.append("    openrac_guest_hi_pending = 0;")
+        if self.quad_functions and f.symbol not in self.quad_functions:
+            # A scalar callee must not pass a previous call's pending quad arguments to
+            # another function, such as the copy routine reached through the boot menu's C.
+            setup.append("    openrac_guest_quad_pending = 0;")
         ni = nf = 0
         stacked: list[str] = []
         for k, t in enumerate(sig.params):
