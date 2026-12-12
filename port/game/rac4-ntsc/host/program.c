@@ -124,6 +124,25 @@ static void set_word(gaddr at, int32_t v) {
     memcpy(G(at), &v, sizeof v);
 }
 
+/* Orxon's vehicle count is the delay-slot load from $gp - 0x52bb.
+ * The matched C reads its own entry instruction at 0x0065FA40 instead. */
+int func_L08_0065FA40(void) {
+    return word(PROGRAM_GP - 0x52BBu);
+}
+
+/* These two delay-slot loads have the same self-addressed global in their matched C. */
+long long func_L15_00518658(void) {
+    long long value;
+    memcpy(&value, G(PROGRAM_GP - 0x7F27u), sizeof value);
+    return value;
+}
+
+float func_L41_0059F768(void) {
+    float value;
+    memcpy(&value, G(PROGRAM_GP - 0x26F3u), sizeof value);
+    return value;
+}
+
 int func_001579A0__game(void);
 void func_004E5550(void);
 

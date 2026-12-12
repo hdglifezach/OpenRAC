@@ -210,3 +210,6 @@ func_004F5C80	render	rac4LoadingFrame	wrap	the loading screen's frame (boot prog
 func_00470BF0	render	rac4MobyProcBoot	wrap	the boot program's MobyProc: over the loading screen its mobys are drawn natively from level 97 (host/render.c)	int (int, int, int, int)
 func_L01_0056B5B0	shared	rac4WaveIdle	wrap	an arena wave manager's idle check; OPENRAC_RAC4_SKIP_WAVES marks its waves done (host/program.c)	int (int)
 func_L00_005B2E70	boot	rac4FadeStep	wrap	TEMP: the screen-fade step (fade += step per player until step + 1.0); also done once every fade has reached 1.0, so the exit pad's fade-out ends (host/program.c)	int (float)
+func_L08_0065FA40	vehicle	rac4OrxonVehicleCount	host	Orxon's vehicle count reads gp - 0x52bb, correcting the matched C's self-addressed global (host/program.c)	int (void)
+func_L15_00518658	level	rac4L15Read518658	host	the Control Level's 64-bit getter reads gp - 0x7f27 (host/program.c)	long long (void)
+func_L41_0059F768	level	rac4L41Read59F768	host	level 41's float getter reads gp - 0x26f3 (host/program.c)	float (void)
