@@ -60,6 +60,12 @@ using MobySource = bool (*)(Moby& out);
 // Sets the function report() asks for the moby; null stops asking. Any thread may call it.
 void set_moby_source(MobySource source);
 
+// Called by report() after the report is written, inside the handler: it may only let go of what
+// the program holds open (OPENRAC_VIDEO_DUMP closes its encoder's pipe, so the video stays
+// playable). Null: nothing is called. Any thread may set it.
+using ReportHook = void (*)();
+void set_report_hook(ReportHook hook);
+
 // Sets where reports go (`folder` is made when the first is written), the program's name and the
 // session's id (the time it started, as the log's header has it). Prepares what report() needs:
 // it allocates and loads Windows symbols, so it runs at startup, before any handler can fire.

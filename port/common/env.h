@@ -255,6 +255,7 @@ enum class Var : std::uint16_t {
     UiResidual,
     UiSkip,
     Uncapped,
+    VideoDump,
     VkBulkTextureUploadOff,
     VkEffectUploadReuseOff,
     VkPalettePartialOff,

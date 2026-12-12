@@ -31,6 +31,7 @@
 #include "common/log.h"
 #include "platform/display_hdr.h"
 #include "platform/gpu_driver.h"
+#include "platform/video_dump.h"
 #if defined(OPENRAC_VULKAN)
 #include <SDL3/SDL_vulkan.h>
 
@@ -926,6 +927,7 @@ void disable_framebuffer_srgb() {
 }  // namespace
 
 std::unique_ptr<Window> Window::open(const WindowConfig& asked, std::string& error) {
+    video_dump::wanted();  // starts the video's wall clock with the window
     WindowConfig config = asked;
 
     // Vulkan is tried first when asked for; on failure the window falls back to OpenGL.
@@ -1132,6 +1134,7 @@ bool Window::accept_software(const WindowConfig& config, std::string& error) con
 }
 
 Window::~Window() {
+    video_dump::close();
     close_vulkan();
 
     // A Vulkan window has no OpenGL context.
@@ -1474,6 +1477,13 @@ void Window::swap([[maybe_unused]] int drawable_width, [[maybe_unused]] int draw
         return;
     }
 #endif
+    // OPENRAC_VIDEO_DUMP: the finished frame, read before it goes to the screen.
+    if (video_dump::wanted()) {
+        int width = 0;
+        int height = 0;
+        drawable_size(width, height);
+        video_dump::capture(width, height);
+    }
     SDL_GL_SwapWindow(m_window);
 
     // Low latency, with glFinish found: wait for the card.

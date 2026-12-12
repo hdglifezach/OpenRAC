@@ -640,6 +640,10 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
     {Var::Uncapped, "OPENRAC_UNCAPPED",
      Kind::Flag, Truth::Set, "off",
      "the frame loop never waits: the game runs as fast as the machine allows"},
+    {Var::VideoDump, "OPENRAC_VIDEO_DUMP",
+     Kind::Text, Truth::NotAFlag, "off",
+     "FILE: every frame drawn, as a 60 fps video encoded by an ffmpeg on the PATH (h264_nvenc); its timeline "
+     "is the sound device's, or one frame a tick with OPENRAC_AUDIO_TICKED, so it lines up with OPENRAC_AUDIO_DUMP"},
     {Var::VkBulkTextureUploadOff, "OPENRAC_VK_BULK_TEXTURE_UPLOAD_OFF",
      Kind::Flag, Truth::Set, "off",
      "reference: stage baked lighting textures in the frame upload ring"},

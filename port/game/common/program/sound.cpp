@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -36,6 +37,7 @@
 #include "audio/limiter.h"
 #include "audio/ui_sounds.h"
 #include "platform/audio.h"
+#include "platform/video_dump.h"
 #include "settings.h"
 #endif
 
@@ -52,7 +54,13 @@ long g_sound_retry_frame = 0;
 // OPENRAC_AUDIO_DUMP=FILE: the mix as the device gets it, as a WAV file. The header's sizes are
 // written when the output closes; a run killed before that leaves them 0, with the samples there.
 std::FILE* g_dump = nullptr;
-std::uint64_t g_dump_bytes = 0;
+std::atomic<std::uint64_t> g_dump_bytes{0};
+
+// OPENRAC_VIDEO_DUMP's clock (platform/video_dump.h): the sample frames written, read on the
+// drawing thread while the output writes them.
+std::uint64_t dumped_frames() {
+    return g_dump_bytes.load(std::memory_order_relaxed) / (platform::kAudioChannels * sizeof(std::int16_t));
+}
 
 // The canonical 44-byte header of 16-bit PCM at the output's rate, little-endian.
 std::array<std::uint8_t, 44> wav_header(std::uint32_t data_bytes) {
@@ -94,6 +102,7 @@ void open_dump() {
     }
     const auto header = wav_header(0);
     std::fwrite(header.data(), 1, header.size(), g_dump);
+    platform::video_dump::set_audio_clock(dumped_frames);
 }
 
 void write_dump(std::span<const std::int16_t> samples) {
@@ -108,7 +117,8 @@ void close_dump() {
     if (g_dump == nullptr) {
         return;
     }
-    const auto header = wav_header(static_cast<std::uint32_t>(g_dump_bytes));
+    platform::video_dump::set_audio_clock(nullptr);
+    const auto header = wav_header(static_cast<std::uint32_t>(g_dump_bytes.load()));
     std::fseek(g_dump, 0, SEEK_SET);
     std::fwrite(header.data(), 1, header.size(), g_dump);
     std::fclose(g_dump);

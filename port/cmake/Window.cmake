@@ -78,6 +78,7 @@ add_library(openrac_platform STATIC
   platform/show_folder.cpp
   platform/touch_actions.cpp
   platform/touch_pad.cpp
+  platform/video_dump.cpp
   platform/window.cpp
 )
 target_link_libraries(openrac_platform PUBLIC openrac_common openrac_sdl3)
