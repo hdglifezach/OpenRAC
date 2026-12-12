@@ -816,6 +816,7 @@
       "func_L41_00418CE8": "int (int, float)",
       "func_001318E8": "float (int, int, int)",
       "func_00523B40": "float (int)",
+      "func_005232C0": "float (int, float, float, float)",
       "func_L00_005E9978": "int (int, int, float)",
       "func_L00_00695FF8": "float (int, int, int, float)",
       "func_L00_006CCD00": "float (int)",
