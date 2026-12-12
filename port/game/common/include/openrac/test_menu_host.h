@@ -21,8 +21,12 @@ typedef struct openrac_test_menu_game {
     /* A short line shown beside a place the menu cannot start (NULL when it can). */
     const char* (*place_note)(int place);
     /* Starts the challenge: 1 when the game was sent there, 0 when it cannot be now, 2 when the game
-     * must start again to do it (the menu does that, with OPENRAC_TEST_MENU_START). */
+     * must start again to do it (the menu does that, with OPENRAC_TEST_MENU_START), 3 when the game
+     * was sent to the planet with the challenge to be picked from its pause menu's CHALLENGES page. */
     int (*start)(int place, int challenge);
+    /* In a game started again by the menu after loading the card's slot (OPENRAC_TEST_MENU_SLOT): the
+     * pick to make when the loaded save asks for its level (1 taken). May be NULL. */
+    int (*start_after_load)(int place, int challenge);
     /* Once a tick (game thread): the cheats switched on, and any work a start left for later. */
     void (*tick)(int god, int ammo);
 } openrac_test_menu_game;

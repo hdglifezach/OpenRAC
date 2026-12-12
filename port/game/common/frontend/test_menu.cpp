@@ -183,13 +183,33 @@ std::string own_keys() {
 // one (an ordinary close): a level cannot be left safely from the menu, the front end can.
 bool restart_with(int place, int challenge) {
 #ifdef _WIN32
+    // The player's save (owner 2026-12-12: the restart lost his weapons and unlocks): with
+    // OPENRAC_TEST_MENU_SLOT=N (the slot his launcher plays, 1-5) the new game loads that slot from
+    // the card by the main menu's presses, as the save-card launchers do (Title Cross f700, Single
+    // Player Cross f900 with Load preselected, Down for each slot past the first, Cross on the slot
+    // f1180, Cross to load f1300; movies skipped), and the pick replaces the level the save asks for.
+    const char* slot_text = openrac_env_string("OPENRAC_TEST_MENU_SLOT");
+    const int slot = slot_text != nullptr ? static_cast<int>(std::strtol(slot_text, nullptr, 10)) : 0;
     const std::string start = std::to_string(place) + ":" + std::to_string(challenge) + ":"
-                              + (s.god ? "1" : "0") + ":" + (s.ammo ? "1" : "0");
+                              + (s.god ? "1" : "0") + ":" + (s.ammo ? "1" : "0") + ":"
+                              + std::to_string(slot);
     SetEnvironmentVariableA("OPENRAC_TEST_MENU_START", start.c_str());
     // What would act again in the new process: a warp, scripted presses, states to load or save.
     for (const char* name : {"OPENRAC_RAC4_NEXT", "OPENRAC_PRESS", "OPENRAC_SAVESTATE_LOAD",
                              "OPENRAC_SAVESTATE_SAVE", "OPENRAC_DEBUG_MENU"}) {
         SetEnvironmentVariableA(name, nullptr);
+    }
+    std::wstring line = GetCommandLineW();
+    if (slot >= 1 && slot <= 5) {
+        std::string press = "700:4000:10,900:4000:10";
+        for (int i = 1; i < slot; ++i) {
+            press += "," + std::to_string(1100 + 20 * (i - 1)) + ":0040:8";
+        }
+        press += ",1180:4000:10,1300:4000:10";
+        SetEnvironmentVariableA("OPENRAC_PRESS", press.c_str());
+        if (line.find(L"--skip-movies") == std::wstring::npos) {
+            line += L" --skip-movies";  // the presses' frames are the menu's without the movies
+        }
     }
     if (const char* keys = openrac_env_string("OPENRAC_TEST_MENU_KEYS"); keys != nullptr) {
         const std::string all(keys);
@@ -197,7 +217,6 @@ bool restart_with(int place, int challenge) {
         const std::string rest = bar == std::string::npos ? std::string() : all.substr(bar + 1);
         SetEnvironmentVariableA("OPENRAC_TEST_MENU_KEYS", rest.empty() ? nullptr : rest.c_str());
     }
-    std::wstring line = GetCommandLineW();
     STARTUPINFOW si{};
     si.cb = sizeof si;
     si.dwFlags = STARTF_USESTDHANDLES;
@@ -244,16 +263,20 @@ void start_from_env() {
     if (v == nullptr || *v == '\0') {
         return;
     }
-    int f[4] = {-1, -1, 0, 0};
+    int f[5] = {-1, -1, 0, 0, 0};
     const char* at = v;
-    for (int i = 0; i < 4 && at != nullptr && *at != '\0'; ++i) {
+    for (int i = 0; i < 5 && at != nullptr && *at != '\0'; ++i) {
         f[i] = static_cast<int>(std::strtol(at, nullptr, 10));
         at = std::strchr(at, ':');
         at = at != nullptr ? at + 1 : nullptr;
     }
     s.god = f[2] != 0;
     s.ammo = f[3] != 0;
-    if (f[0] >= 0 && f[1] >= 0) {
+    if (f[0] >= 0 && f[1] >= 0 && f[4] >= 1 && game()->start_after_load != nullptr) {
+        // The save loads by the presses; the pick is made as the front end leaves for its level.
+        game()->start_after_load(f[0], f[1]);
+        log::info("test menu: OPENRAC_TEST_MENU_START {} (after the card's slot {} loads)", v, f[4]);
+    } else if (f[0] >= 0 && f[1] >= 0) {
         s.start_place = f[0];
         s.start_challenge = f[1];
         log::info("test menu: OPENRAC_TEST_MENU_START {}", v);
@@ -529,7 +552,10 @@ void update() {
                 return;
             }
         }
-        s.line = (answer == 1 ? "Sent to " : "Cannot start now: ") + what;
+        s.line = answer == 1   ? "Sent to " + what
+                 : answer == 3 ? "Sent to " + std::string(game()->place_name(place))
+                                     + ": pick it in Pause > CHALLENGES"
+                               : "Cannot start now: " + what;
         log::info("test menu: {}", s.line);
         debug_overlay::notify({.id = "test_menu", .title = s.line, .seconds = 4.0});
     }

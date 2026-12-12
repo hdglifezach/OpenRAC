@@ -27,6 +27,7 @@
 #include "openrac/host_env.h"
 #include "openrac/test_menu_host.h"
 
+#define CURRENT_LEVEL 0x0021DE10u
 #define NEXT_LEVEL 0x002212E0u
 #define FRONT_END_EXIT 0x0021EDBCu
 #define SEEN_PICTURES 0x00221F20u
@@ -177,7 +178,10 @@ static int start(int i, int c) {
         if (r == p->hidden) {
             continue;
         }
-        block[r * RECORD + 8] = r == wanted ? 3 : 1;
+        /* A later challenge did not start straight in (Kronos's second: level entry still ran record 0),
+         * so for one the planet starts at its first with every challenge available, for Pause >
+         * CHALLENGES (as OPENRAC_RAC4_UNLOCK_CHALLENGES=1). */
+        block[r * RECORD + 8] = (r == wanted || wanted != 0) ? 3 : 1;
     }
     block[wanted * RECORD + 9] = 0; /* attempts */
     block[0x300] |= 3;              /* the planet exists and is available */
@@ -198,7 +202,39 @@ static int start(int i, int c) {
         memcpy(G(FRONT_END_EXIT), &one, 4);
         memset(G(SEEN_PICTURES), 0, 4);
     }
+    return wanted == 0 ? 1 : 3;
+}
+
+/* A pick for the game started again after loading the card's slot: made as the front end leaves. */
+static struct {
+    int place, challenge;
+} after_load = {-1, -1};
+
+static int start_after_load(int i, int c) {
+    after_load.place = i;
+    after_load.challenge = c;
     return 1;
+}
+
+/* func_0045CA60, the front end's request_level_change (libraries.tsv wrap): in a game the menu
+ * started again after loading the card's slot, the save's own request (its level, after the load)
+ * is turned into the pick's, with the pick's records set as start does, so the player arrives with
+ * his own weapons and unlocks. (Swapped later, in func_001579A0, the front end had already queued
+ * the save level's program.) */
+void func_0045CA60__game(int a0, int a1, int a2);
+
+void func_0045CA60(int a0, int a1, int a2) {
+    if (after_load.place >= 0 && a0 >= 1 && openrac_game_loaded_overlay() == OPENRAC_OVERLAY_EXE) {
+        const int i = after_load.place, c = after_load.challenge;
+        after_load.place = after_load.challenge = -1;
+        if (c >= 0 && c < challenges(i)) {
+            start(i, c);
+            fprintf(stderr, "[info] rac4 test menu: the loaded save asks for level %d; sent to level %d instead\n", a0,
+                    places[i].level);
+            a0 = places[i].level;
+        }
+    }
+    func_0045CA60__game(a0, a1, a2);
 }
 
 /* The loaded level's player health float, or 0 when the level's player block is not known. */
@@ -245,8 +281,29 @@ static void god_mode(int overlay) {
                 overlay, (unsigned)at, (double)health, (double)most,
                 (unsigned)openrac_relocate_level_data(1, HEALTH_L1));
     }
-    if (plausible(health) && plausible(most) && health < most) {
-        memcpy(G(at), &most, 4);
+    /* Kept at the most it held on this level (the owner took damage on Torval with only the
+     * +0x104 field as the target), at least that field when it looks like a health. */
+    static float best = 0.0f;
+    static int best_level = -2;
+    static int restores_logged = -2;
+    if (best_level != overlay) {
+        best_level = overlay;
+        best = 0.0f;
+    }
+    if (plausible(health) && health > best) {
+        best = health;
+    }
+    float target = best;
+    if (plausible(most) && most > target && most <= 1000.0f) {
+        target = most;
+    }
+    if (plausible(health) && health < target) {
+        memcpy(G(at), &target, 4);
+        if (restores_logged != overlay) {
+            restores_logged = overlay;
+            fprintf(stderr, "[info] rac4 test menu: god mode put health back %g -> %g (level %d)\n",
+                    (double)health, (double)target, overlay);
+        }
     }
 }
 
@@ -274,6 +331,12 @@ static void infinite_ammo(int on, int overlay) {
             most[k] = ammo;
         } else if (ammo < most[k]) {
             memcpy(G(slot + 2), &most[k], 2);
+            static int ammo_logged = -2;
+            if (ammo_logged != overlay) {
+                ammo_logged = overlay;
+                fprintf(stderr, "[info] rac4 test menu: infinite ammo put slot %d back %u -> %u (level %d)\n", k,
+                        (unsigned)ammo, (unsigned)most[k], overlay);
+            }
         }
     }
 }
@@ -286,19 +349,6 @@ static void tick(int god, int ammo) {
             ++pending.in_level;
         }
         uint8_t* block = block_of(pending.level);
-        /* Held until the level's entry has run (OG's Kronos recipe pinned the records over the load
-         * too): written once over the front end, the pick lost to record 0 (index word 0). A record
-         * the level marked active (bit 2) is left as it is. */
-        if (pending.in_level < 120) {
-            for (int r = 0; r < pending.records && r < MAX_CHALLENGES; r++) {
-                uint8_t* status = &block[r * RECORD + 8];
-                if (r == pending.hidden || (*status & 4) != 0) {
-                    continue;
-                }
-                *status = r == pending.record ? 3 : 1;
-            }
-            block[0x300] |= 3;
-        }
         const int running = overlay == pending.level && (block[pending.record * RECORD + 8] & 4) != 0;
         /* Some challenges (Kronos's Introducing Shellshock) wait at a briefing for Cross before their
          * record turns active: after 2400 ticks on the level the others are listed anyway. */
@@ -339,6 +389,7 @@ static const openrac_test_menu_game game = {
     .challenge_kind = challenge_kind,
     .place_note = place_note,
     .start = start,
+    .start_after_load = start_after_load,
     .tick = tick,
 };
 
