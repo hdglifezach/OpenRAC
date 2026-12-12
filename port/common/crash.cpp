@@ -142,6 +142,7 @@ struct CrashState {
     GameState state;
     // The game's moby source; atomic, as the game may set it while another thread reports.
     std::atomic<MobySource> moby_source{nullptr};
+    std::atomic<ReportHook> report_hook{nullptr};
     // 1 once a report has begun, so only the first fault writes one. Atomic: any thread may fault.
     std::atomic<int> reporting{0};
     // The path of the report file written; a folder name and a file name fit.
@@ -1083,6 +1084,20 @@ void set_moby_source(MobySource source) {
     g_crash.moby_source.store(source, std::memory_order_relaxed);
 }
 
+void set_report_hook(ReportHook hook) {
+    // As set_moby_source: a pointer to code.
+    g_crash.report_hook.store(hook, std::memory_order_relaxed);
+}
+
+namespace {
+// The hook, once the report is out: what it closes cannot stop the report.
+void run_report_hook() {
+    if (const ReportHook hook = g_crash.report_hook.load(std::memory_order_relaxed)) {
+        hook();
+    }
+}
+}  // namespace
+
 // ---- The report ----
 
 void note_vulkan(std::string_view message) noexcept {
@@ -1144,11 +1159,13 @@ const char* report(const char* reason, Kind kind) {
 
     // No file was made, so there is no path to return.
     if (file < 0) {
+        run_report_hook();
         return nullptr;
     }
 
     write_file_report(file, reason, kind, now);
     close_fd(file);
+    run_report_hook();
 
     return g_crash.written;
 }

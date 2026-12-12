@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -36,6 +37,7 @@
 #include "audio/limiter.h"
 #include "audio/ui_sounds.h"
 #include "platform/audio.h"
+#include "platform/video_dump.h"
 #include "settings.h"
 #endif
 
@@ -67,8 +69,8 @@ struct SoundState {
     // are written when the output closes; a run killed before that leaves them 0, with the samples
     // there.
     std::FILE* dump = nullptr;
-    // The sample bytes written to the dump so far; written by the output's thread, read at close.
-    std::uint64_t dump_bytes = 0;
+    // The output thread updates this count, and the video thread uses it as a clock.
+    std::atomic<std::uint64_t> dump_bytes{0};
 
     // The stretch being added up; only the main thread touches it.
     HealthWindow health;
@@ -76,6 +78,12 @@ struct SoundState {
 
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): program.h's sound functions, which carry no state; the output's thread reaches the dump through it
 SoundState g_sound;
+
+// Sample frames written to the WAV, for the video timeline.
+std::uint64_t dumped_frames() {
+    return g_sound.dump_bytes.load(std::memory_order_relaxed)
+           / (platform::kAudioChannels * sizeof(std::int16_t));
+}
 
 // The canonical 44-byte header of 16-bit PCM at the output's rate, little-endian.
 std::array<std::uint8_t, 44> wav_header(std::uint32_t data_bytes) {
@@ -133,16 +141,19 @@ void open_dump() {
 
     const auto header = wav_header(0);
 
+    g_sound.dump_bytes.store(0, std::memory_order_relaxed);
     std::fwrite(header.data(), 1, header.size(), g_sound.dump);
+    platform::video_dump::set_audio_clock(dumped_frames);
 }
 
 // Adds `samples` to the dump when one is open. Called by the output's thread, or each tick.
 void write_dump(std::span<const std::int16_t> samples) {
     // Without a dump the samples go only to the device.
     if (g_sound.dump != nullptr) {
-        g_sound.dump_bytes +=
+        const auto bytes =
             std::fwrite(samples.data(), sizeof(std::int16_t), samples.size(), g_sound.dump)
             * sizeof(std::int16_t);
+        g_sound.dump_bytes.fetch_add(bytes, std::memory_order_relaxed);
     }
 }
 
@@ -153,7 +164,9 @@ void close_dump() {
         return;
     }
 
-    const auto header = wav_header(static_cast<std::uint32_t>(g_sound.dump_bytes));
+    platform::video_dump::set_audio_clock(nullptr);
+    const auto header =
+        wav_header(static_cast<std::uint32_t>(g_sound.dump_bytes.load(std::memory_order_relaxed)));
 
     std::fseek(g_sound.dump, 0, SEEK_SET);
     std::fwrite(header.data(), 1, header.size(), g_sound.dump);
