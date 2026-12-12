@@ -1,6 +1,8 @@
 # Places config/us/functions.tsv folded into one function by fingerprint although their code
 # targets another function or globals (program.py read_split_places).
 # function	variant	places
+# Orxon's swarmer challenge uses a different GP-relative moby pointer from the resident getter.
+func_L00_005D6FC8	func_L08_0045A538	08:0045A538
 # 8-byte jump thunks: in level 0 func_L00_00520F68 jumps to 0x004FAD28, while its places in levels
 # 01..41 jump to func_L00_005E1090 (level 0's func_L00_005E4298); meanwhile func_L00_005E4298's
 # places in levels 01..41 jump to va+0x24.
