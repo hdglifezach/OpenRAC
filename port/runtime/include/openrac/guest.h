@@ -534,6 +534,12 @@ extern OPENRAC_GUEST_GLOBAL int openrac_guest_hi_pending;
 /* The whole 128-bit $v0 a function of hostgen.json's asm.quad_functions returned (low, high): its
  * C result is the low word only, so its direct callers take the rest from here. */
 extern OPENRAC_GUEST_GLOBAL uint64_t openrac_guest_quad_result[2];
+/* The function that last left its $v0 in openrac_guest_quad_result, and whether the last call
+ * through a code address (openrac_guest_call_regs, by its thunk) went to that very function: then
+ * the caller takes the whole $v0 back from there, as a direct caller does. Shaar's score orbs
+ * (func_L01_004ED858) take a vector from a class callback reached so (func_L06_004C7220). */
+extern OPENRAC_GUEST_GLOBAL openrac_host_fn openrac_guest_quad_from;
+extern OPENRAC_GUEST_GLOBAL int openrac_guest_quad_returned;
 /* The whole low halves of $a0-$a3 for a direct call of one of those functions, whose C parameters
  * are `int`; the callee takes them at its entry when the flag is set, then clears it. A call through
  * a code address sets them too, except in hostgen.json's asm.indirect_quad_skip. */

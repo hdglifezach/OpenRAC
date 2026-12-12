@@ -946,8 +946,15 @@ uint64_t openrac_guest_call_regs(
 
     // A game function has a thunk that loads its arguments from the registers.
     if (auto it = g_functions.thunks.find(fn); it != g_functions.thunks.end()) {
-        return it->second(ints, floats, result);
+        // Whether this very function left its whole $v0 in openrac_guest_quad_result (a quad
+        // function's return, asmc.py), not one it called on the way.
+        openrac_guest_quad_from = nullptr;
+        const uint64_t value = it->second(ints, floats, result);
+        openrac_guest_quad_returned = openrac_guest_quad_from == fn;
+        openrac_guest_quad_from = nullptr;
+        return value;
     }
+    openrac_guest_quad_returned = 0;
 
     // The port's own function (a library replacement, a stub): by the cast, as on System V.
     using F8 = float;
@@ -3425,6 +3432,8 @@ gaddr openrac_guest_last_entry = 0;
 uint64_t openrac_guest_hi_args[4] = {0, 0, 0, 0};
 int openrac_guest_hi_pending = 0;
 uint64_t openrac_guest_quad_result[2] = {0, 0};
+openrac_host_fn openrac_guest_quad_from = nullptr;
+int openrac_guest_quad_returned = 0;
 uint64_t openrac_guest_quad_args[4] = {0, 0, 0, 0};
 int openrac_guest_quad_pending = 0;
 openrac_host_fn openrac_guest_last_fn = nullptr;

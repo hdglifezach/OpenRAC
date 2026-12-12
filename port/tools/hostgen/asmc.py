@@ -234,6 +234,10 @@ class Translator:
     # halves (asm.quad_functions) even where they hold an upper half: C reached so may call a quad
     # function with other arguments.
     indirect_quad_skip: frozenset = frozenset()
+    # asm.indirect_quad_return: functions whose calls through code addresses take the whole $v0 back
+    # when they reached a quad function (openrac_guest_quad_returned); a list, as indirect_quad_skip is,
+    # since broad quad hand-over rules broke boot, the Sarathos camera and Shaar's Landstalker before.
+    indirect_quad_return: frozenset = frozenset()
     # asm.float_parameters_on_calls in hostgen.json: a call through a code address hands on the
     # float parameters the function came in with as well as the float registers it writes, since
     # on the EE they are still in $f12-$f19 when it does not touch them (NTSC-U's
@@ -1766,6 +1770,12 @@ class Translator:
         else:
             body = f"{{ float fr_; r2 = {S32(f'(int)openrac_guest_call_regs({regs}, 0)')}; }}"
         thunked = ["OPENRAC_ASM_CALL();", "OPENRAC_VU0_OUT();", body, "OPENRAC_VU0_IN();"]
+        if self.quad_functions and not (ret == "float" and where != "return"):
+            # The whole $v0 when the call reached a quad function (asm.quad_functions), as its direct
+            # callers take it: cut to `int`, Shaar's score orbs (func_L01_004ED858) lost a vector's
+            # y, z and w from their class callback (func_L06_004C7220). Only where the function
+            # itself uses $v0's upper half and asm.indirect_quad_return lists it (_assemble resolves this).
+            thunked.append("/*QUADRET*/")
         if self.wide_register_calls:
             his = " ".join(f"openrac_guest_hi_args[{k}] = {self.H(r)};" for k, r in enumerate(ARG_REGS[:4]))
             before = f"{his} openrac_guest_hi_pending = 1;"
@@ -2140,8 +2150,13 @@ class Translator:
 
     def _return_text(self) -> str:
         if self.unit.fn.name in self.quad_functions:
-            # asm.quad_functions: the whole $v0, whatever the C result, for the direct caller.
-            return "openrac_guest_quad_result[0] = r2; openrac_guest_quad_result[1] = h2; " + self._result_text()
+            # asm.quad_functions: the whole $v0, whatever the C result, for the direct caller; and
+            # which function left it, for a caller through a code address (openrac_guest_call_regs).
+            name = self.unit.fn.name
+            mark = ("" if self.mode != "host" or name in getattr(self.program, "wrap", ())
+                    else f"openrac_guest_quad_from = (openrac_host_fn){cname(name)}; ")
+            return ("openrac_guest_quad_result[0] = r2; openrac_guest_quad_result[1] = h2; " + mark
+                    + self._result_text())
         return self._result_text()
 
     def _result_text(self) -> str:
@@ -2706,6 +2721,15 @@ class Translator:
             los = " ".join(f"openrac_guest_quad_args[{k}] = {self.R(r)};" for k, r in enumerate(ARG_REGS[:4]))
             body = [line.replace("/*QUADLO*/", f"{los} openrac_guest_quad_pending = 1;" if held else "")
                     .replace("/*QUADLO_END*/", "openrac_guest_quad_pending = 0;" if held else "") for line in body]
+        if any("/*QUADRET*/" in line for line in body):
+            # A call through a code address takes the whole $v0 back from a quad function it reached
+            # (openrac_guest_quad_returned) where this function uses $v0's upper half other than to
+            # take one back or hand its own on, and asm.indirect_quad_return lists it.
+            uses = f.symbol in self.indirect_quad_return and re.search(r"\bh2\b", re.sub(r"h2 = openrac_guest_quad_result\[1\];|openrac_guest_quad_result\[1\] = h2;",
+                                                "", "\n".join(body)))
+            back = ("if (openrac_guest_quad_returned) { r2 = openrac_guest_quad_result[0]; "
+                    "h2 = openrac_guest_quad_result[1]; }")
+            body = [line.replace("/*QUADRET*/", back if uses else "") for line in body if uses or line != "/*QUADRET*/"]
         text = "\n".join(body)
         gprs = sorted({int(m) for m in re.findall(r"\br(\d+)\b", text)} | {29, 31})
         highs = sorted({int(m) for m in re.findall(r"\bh(\d+)\b", text)})
@@ -3294,6 +3318,7 @@ def run(program: Program, cfg: dict, source: Path, host_text: str = "", jobs: in
     tr.wide_call_results = bool(a.get("wide_call_results"))
     tr.quad_functions = frozenset(a.get("quad_functions", []))
     tr.indirect_quad_skip = frozenset(a.get("indirect_quad_skip", []))
+    tr.indirect_quad_return = frozenset(a.get("indirect_quad_return", []))
     tr.float_parameters_on_calls = bool(a.get("float_parameters_on_calls"))
     tr.stack_arguments = bool(a.get("stack_arguments"))
     tr.wide = parse_wide(a.get("wide"))
