@@ -51,9 +51,18 @@ def _counts(sig, typedefs) -> tuple[int, int, str]:
 
 def findings(program, rows: list) -> dict[str, list[str]]:
     typedefs = program.typedefs
+    # The table can predate split_places.tsv. Check each moved copy with its new owner's
+    # signature so an already split float return does not look mixed with integer returns.
+    split_owners = {
+        (parent, level, address): variant
+        for variant, parent in program.split_parent.items()
+        for level, address in program.places[variant]
+    }
     calls: dict[tuple[str, int], list] = defaultdict(list)
     for row in rows:
-        calls[(row[0], row[4])].append(row)
+        caller, _, level, address, word, _, _ = row
+        owner = split_owners.get((caller, level, int(address, 16)), caller)
+        calls[(owner, word)].append(row)
     out: dict[str, list[str]] = defaultdict(list)
     for (caller, word), group in sorted(calls.items()):
         f = program.functions.get(caller)
