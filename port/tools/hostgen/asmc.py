@@ -230,6 +230,10 @@ class Translator:
     # leaves its whole $v0 in openrac_guest_quad_result, which the caller takes back: cut to
     # `int`, the camera's rotation lost two lanes and turned NaN when gameplay began.
     quad_functions: frozenset = frozenset()
+    # asm.indirect_quad_skip: functions whose calls through code addresses do not hand on the lower
+    # halves (asm.quad_functions) even where they hold an upper half: C reached so may call a quad
+    # function with other arguments.
+    indirect_quad_skip: frozenset = frozenset()
     # asm.float_parameters_on_calls in hostgen.json: a call through a code address hands on the
     # float parameters the function came in with as well as the float registers it writes, since
     # on the EE they are still in $f12-$f19 when it does not touch them (NTSC-U's
@@ -2690,9 +2694,13 @@ class Translator:
             # The calls through code addresses (indirect) hand on the arguments' lower halves as well
             # when this function reads or writes an upper half of $a0-$a3 outside those hand-overs.
             held = re.search(r"\bh[4-7]\b", re.sub(r"openrac_guest_hi_args\[\d\] = h\d;", "", "\n".join(body)))
+            # Not in asm.indirect_quad_skip: Sarathos's camera (func_L00_0059C158) calls the camera
+            # mode's update through its table at 0x004EEE00, C that calls a quad function directly
+            # with other arguments; handed this call's registers, it stopped the camera following
+            # Ratchet after Load Game or a warp (found by switching each function's hand-overs).
+            held = held and f.symbol not in self.indirect_quad_skip
             los = " ".join(f"openrac_guest_quad_args[{k}] = {self.R(r)};" for k, r in enumerate(ARG_REGS[:4]))
-            # Pending 2: for the function the call reaches only (openrac_guest_last_fn), which may be C.
-            body = [line.replace("/*QUADLO*/", f"{los} openrac_guest_quad_pending = 2;" if held else "")
+            body = [line.replace("/*QUADLO*/", f"{los} openrac_guest_quad_pending = 1;" if held else "")
                     .replace("/*QUADLO_END*/", "openrac_guest_quad_pending = 0;" if held else "") for line in body]
         text = "\n".join(body)
         gprs = sorted({int(m) for m in re.findall(r"\br(\d+)\b", text)} | {29, 31})
@@ -2784,14 +2792,9 @@ class Translator:
         if f.symbol in self.quad_functions:
             # asm.quad_functions: a direct caller's whole 64-bit low halves of $a0-$a3, which the
             # `int` parameters above sign-extended from their low words (a quaternion's y lane).
-            # A call through a code address (pending 2) hands them to the function it reached, which
-            # may be C that then calls this one directly: Sarathos's camera mode update, reached by
-            # func_L00_0059C158 from its table at 0x004EEE00, handed this function that call's
-            # registers, and after Load Game or a warp the camera stopped following Ratchet.
             taken = [f"r{r} = openrac_guest_quad_args[{k}];" for k, r in enumerate(ARG_REGS[:4]) if r in gprs]
             if taken:
-                mine = f"(openrac_guest_quad_pending == 1 || (openrac_guest_quad_pending == 2 && openrac_guest_last_fn == (openrac_host_fn){cname(f.symbol)}))"
-                setup.append(f"    if {mine} {{ {' '.join(taken)} }}")
+                setup.append(f"    if (openrac_guest_quad_pending) {{ {' '.join(taken)} }}")
             setup.append("    openrac_guest_quad_pending = 0;")
         if stacked:
             # A whole number of quadwords: $sp stays aligned, as the quadword stores under it need
@@ -3286,6 +3289,7 @@ def run(program: Program, cfg: dict, source: Path, host_text: str = "", jobs: in
     tr.cop0_count = bool(a.get("cop0_count"))
     tr.wide_call_results = bool(a.get("wide_call_results"))
     tr.quad_functions = frozenset(a.get("quad_functions", []))
+    tr.indirect_quad_skip = frozenset(a.get("indirect_quad_skip", []))
     tr.float_parameters_on_calls = bool(a.get("float_parameters_on_calls"))
     tr.stack_arguments = bool(a.get("stack_arguments"))
     tr.wide = parse_wide(a.get("wide"))

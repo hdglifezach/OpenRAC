@@ -482,6 +482,7 @@
     "wide_register_calls": true,
     "wide_call_results": true,
     "quad_functions": "tables/quad_functions.tsv",
+    "indirect_quad_skip": ["func_L00_0059C158"],
     "follow_saved_registers": true,
     "trap_ends": true,
     "cop0_count": true,

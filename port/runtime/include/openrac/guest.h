@@ -536,7 +536,7 @@ extern OPENRAC_GUEST_GLOBAL int openrac_guest_hi_pending;
 extern OPENRAC_GUEST_GLOBAL uint64_t openrac_guest_quad_result[2];
 /* The whole low halves of $a0-$a3 for a direct call of one of those functions, whose C parameters
  * are `int`; the callee takes them at its entry when the flag is set, then clears it. A call through
- * a code address sets the flag to 2: only the function it reached (openrac_guest_last_fn) takes them. */
+ * a code address sets them too, except in hostgen.json's asm.indirect_quad_skip. */
 extern OPENRAC_GUEST_GLOBAL uint64_t openrac_guest_quad_args[4];
 extern OPENRAC_GUEST_GLOBAL int openrac_guest_quad_pending;
 /* The host function the last call through a code address went to. */
