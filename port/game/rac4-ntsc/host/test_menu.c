@@ -353,8 +353,8 @@ void func_0045CA60(int a0, int a1, int a2) {
 #define FOLLOW_EVERY 60
 #define TRACKED 1024
 /* Never hit: Ratchet's two combat bots (class 9867) and the Battledome's lava tiles and spikes (8432,
- * the path to the dome). The bots can still be downed by the blasts of the enemies dying around them
- * (seen in the Battledome check; D-pad Down resurrects them, as after any fight). */
+ * the path to the dome). The blasts of the enemies dying around the bots are kept off them too
+ * (bot_covered). */
 static int spared(int16_t cls) {
     return cls == 9867 || cls == 8432;
 }
@@ -632,6 +632,54 @@ static void kill_step(int overlay) {
             kill.follow_next = -1;
         }
     }
+}
+
+/* The bots' cover while kill all runs (its passes and follow-ups, about ten seconds): the game's hits on
+ * Ratchet's combat bots (class 9867) are dropped. Kill all never hits them itself, but the enemies it
+ * kills by the dozen blow up around them (the Battledome check downed both): those blasts reach the
+ * bots through mobyCollDamage (func_L00_005E8490: moby, damager, flags, place, push, damage) or
+ * mobyCollDamageDirect (func_L00_005E8398: moby, hit), libraries.tsv wraps here. */
+static int bot_covered(int target) {
+    if (kill.passes <= 0 && kill.follow_ups <= 0) {
+        return 0;
+    }
+    const gaddr m = (gaddr)(uint32_t)target;
+    if (m < 0x00100000u || m >= KILL_RAM_END - MOBY_SIZE) {
+        return 0;
+    }
+    int16_t cls;
+    memcpy(&cls, G(m + MOBY_CLASS), 2);
+    if (cls != 9867) {
+        return 0;
+    }
+    static int logged;
+    if (logged < 4) {
+        ++logged;
+        fprintf(stderr, "[info] rac4 test menu: kill all kept a hit off Ratchet's bot 0x%08x\n", (unsigned)m);
+    }
+    return 1;
+}
+
+float func_L00_005E8490__game(int a0, int a1, int a2, int a3, int a4, float a5);
+int func_L00_005E8398__game(int a0, int a1);
+
+float func_L00_005E8490(int a0, int a1, int a2, int a3, int a4, float a5) {
+    if (bot_covered(openrac_guest_quad_pending ? (int)openrac_guest_quad_args[0] : a0)) {
+        openrac_guest_quad_pending = 0;
+        openrac_guest_hi_pending = 0;
+        openrac_guest_quad_result[0] = openrac_guest_quad_result[1] = 0;
+        return 0.0f;
+    }
+    return func_L00_005E8490__game(a0, a1, a2, a3, a4, a5);
+}
+
+int func_L00_005E8398(int a0, int a1) {
+    if (bot_covered(a0)) {
+        openrac_guest_quad_pending = 0;
+        openrac_guest_hi_pending = 0;
+        return 0;
+    }
+    return func_L00_005E8398__game(a0, a1);
 }
 
 /* The loaded level's player health float, or 0 when the level's player block is not known. */
