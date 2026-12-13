@@ -56,6 +56,9 @@ struct State {
     // The fast load (OPENRAC_TEST_MENU_QUICK): waiting for '.', then the Load Game presses from
     // quick_from (window frames) with the game fast-forwarded until the pick's level is in.
     bool quick_wait = false, quick_active = false, quick_asked = false;
+    // A dread pick's route on Planet Select (planet row, its CHALLENGES page, RESET? YES, the panel).
+    int route_row = -1;
+    std::uint64_t route_from = 0;
     std::uint64_t quick_from = 0, last_frame = 0;
     std::chrono::steady_clock::time_point quick_started;
     // The key that closed the menu: the game stays held until it is let go, so the game never
@@ -494,6 +497,30 @@ bool enabled() {
 }
 
 void filter_pad(std::uint16_t& buttons, std::uint8_t analog[4], std::uint64_t frame) {
+    if (s.route_row >= 0) {
+        // The dread pick on Planet Select: Down to the planet's row, Cross (its CHALLENGES page opens on
+        // the pick), Cross (RESET CHALLENGE?), Right + Cross (YES), Cross (the challenge's panel).
+        buttons = 0xFFFF;
+        analog[0] = analog[1] = analog[2] = analog[3] = 128;
+        if (frame < s.route_from) {
+            return;
+        }
+        const std::uint64_t t = frame - s.route_from;
+        const std::uint64_t downs = 20 * static_cast<std::uint64_t>(s.route_row);
+        auto held = [&](std::uint64_t at, std::uint64_t len) { return t >= at && t < at + len; };
+        for (int i = 0; i < s.route_row; ++i) {
+            if (held(20 * static_cast<std::uint64_t>(i), 8)) {
+                buttons = static_cast<std::uint16_t>(buttons & ~0x0040);  // Down
+            }
+        }
+        if (held(downs + 40, 8) || held(downs + 240, 8) || held(downs + 400, 8) || held(downs + 600, 8)) {
+            buttons = static_cast<std::uint16_t>(buttons & ~0x4000);  // Cross
+        }
+        if (held(downs + 340, 8)) {
+            buttons = static_cast<std::uint16_t>(buttons & ~0x0020);  // Right
+        }
+        return;
+    }
     if (!s.quick_active && !s.quick_wait) {
         return;
     }
@@ -655,6 +682,20 @@ void update(std::uint64_t frame) {
         openrac_turbo = 1;
         debug_overlay::dismiss("test_menu_quick");
         log::info("test menu: '.' at frame {}: fast load from frame {}", frame, s.quick_from);
+    }
+    if (s.route_row < 0 && s.route_from == 0 && game()->planet_select_row != nullptr) {
+        const int row = game()->planet_select_row();
+        if (row >= 0) {
+            s.route_row = row;
+            s.route_from = frame + 30;
+            openrac_turbo = 1;
+            log::info("test menu: Planet Select route (row {}) from frame {}", row, s.route_from);
+        }
+    }
+    if (s.route_row >= 0 && frame > s.route_from + 20 * static_cast<std::uint64_t>(s.route_row) + 700) {
+        log::info("test menu: Planet Select route done at frame {}", frame);
+        s.route_row = -1;
+        openrac_turbo = 0;
     }
     if (s.quick_active) {
         const bool presses_done = frame > s.quick_from + 700;

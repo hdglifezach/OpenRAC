@@ -30,6 +30,10 @@ typedef struct openrac_test_menu_game {
     /* 1 while a pick is still on its way (over the front end, or its level not yet in a while): the
      * fast load runs until then. May be NULL. */
     int (*loading)(void);
+    /* A pick the level does not start by itself (a planet's dread challenges come up at Planet Select):
+     * the row of its planet on Planet Select (from 0, DreadZone Station first) once that screen is up,
+     * else -1. The fast load then picks it there as a player does. May be NULL. */
+    int (*planet_select_row)(void);
     /* Kill all enemies: every live moby of the level gets lethal damage through the game's own damage
      * path (spread over the next ticks). May be NULL. */
     void (*kill_all)(void);

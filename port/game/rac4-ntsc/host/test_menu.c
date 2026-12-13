@@ -109,7 +109,9 @@ static const place places[] = {
     {"Stygia", 11, 4, -1, NULL,
      {"Junking the Jammers", "Energy Collector", "Shields Up!", "Shield Survival"},
      {C, C, C, F}},
-    {"Maraxus", 13, 6, -1, NULL,
+    /* Seven records: the fifth, "Project Desert Swarm", is not in retail's list (its CHALLENGES page shows it
+     * at index 4, before Speed Trap; picked, it black-screens), as Sarathos's fifth and Kronos's eighth. */
+    {"Maraxus", 13, 7, 4, NULL,
      {"Jail Break", "Total Control", "Leave No Man Behind", "Showdown in Delta Block", "Speed Trap",
       "Spider on a Wire"},
      {C, C, C, F, D, D}},
@@ -167,6 +169,7 @@ static const char* place_note(int i) {
 /* A start waiting for its challenge to run, to give the other records back. */
 static struct {
     int level, record, records, hidden;
+    int place, dread, route_given; /* the menu's place; a dread pick, picked at Planet Select */
     long ticks, in_level;
     uint8_t before[MAX_CHALLENGES];
 } pending;
@@ -199,6 +202,9 @@ static int start(int i, int c) {
     pending.hidden = p->hidden;
     pending.ticks = 0;
     pending.in_level = 0;
+    pending.place = i;
+    pending.dread = strcmp(p->kinds[c], "dread") == 0 && level != 1;
+    pending.route_given = 0;
     if (level == 1) {
         /* The station's records stay the save's; its index word picks the challenge (OG's recipe). */
         pending.records = 0;
@@ -425,6 +431,26 @@ static void refuse(gaddr m) {
         fprintf(stderr, "[info] rac4 test menu: kill all: moby 0x%08x class %d state %d does not take its hit; slot emptied, spared in that state\n",
                 (unsigned)m, (int)cls, (int)*(int8_t*)G(m + MOBY_STATE));
     }
+}
+
+/* A planet's dread challenge does not start at level entry (the index word is the pick's, but the
+ * level comes up at Planet Select, launcher sweep 2026-12-12; retail starts them from the planet's
+ * CHALLENGES page). The fast load picks it there: Planet Select's rows are the menu's places in
+ * story order, and the planet's CHALLENGES page opens on the held index's challenge. */
+static int planet_select_row(void) {
+    if (pending.level <= 0 || !pending.dread || pending.route_given
+        || openrac_game_loaded_overlay() != pending.level || pending.in_level < 300 || pending.in_level > 1200) {
+        return -1;
+    }
+    /* Only while a menu is up (mode word 3: Planet Select); a level that started the pick itself plays on. */
+    int32_t mode;
+    memcpy(&mode, G(0x0021DDB4u), 4);
+    if (mode != 3) {
+        return -1;
+    }
+    pending.route_given = 1;
+    fprintf(stderr, "[info] rac4 test menu: dread challenge: picked at Planet Select (row %d)\n", pending.place);
+    return pending.place;
 }
 
 static void kill_all(void) {
@@ -996,6 +1022,7 @@ static const openrac_test_menu_game game = {
     .start = start,
     .start_after_load = start_after_load,
     .loading = loading,
+    .planet_select_row = planet_select_row,
     .kill_all = kill_all,
     .tick = tick,
 };
