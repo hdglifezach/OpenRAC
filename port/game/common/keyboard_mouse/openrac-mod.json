@@ -97,6 +97,17 @@
       "description": "The mouse keeps turning the camera while you play on a gamepad, so you can use both at once. Needed for gyro that Steam Input or DS4Windows turns into a mouse."
     },
     {
+      "key": "mouse_direct_camera",
+      "name": "Direct mouse camera",
+      "section": "Mouse",
+      "type": "bool",
+      "games": [
+        "rac4"
+      ],
+      "default": true,
+      "description": "The mouse turns the camera behind Ratchet itself, by as far as you move it, at once: no slow start, no top speed. Off: the mouse is the right stick, which speeds up over half a second and turns at most a set speed (vehicles and turrets always use the stick)."
+    },
+    {
       "key": "mouse_low_latency",
       "name": "Low-latency mouse camera",
       "section": "Mouse",

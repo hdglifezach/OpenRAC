@@ -1006,6 +1006,7 @@ void manifest(const char* path) {
     for (const char* key :
          {"mouse_with_gamepad",
           "mouse_low_latency",
+          "mouse_direct_camera",
           "prompt_device",
           "gyro",
           "gyro_sensitivity",

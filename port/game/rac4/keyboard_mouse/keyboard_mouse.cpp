@@ -37,7 +37,58 @@ constexpr std::int32_t kStateBoltCrank = 55;
 // own limit, so the bolt turns at full speed.
 constexpr float kCrankStep = 0.15f;
 
+// ---- The follow camera, turned by the mouse itself ----
+//
+// Deadlocked's camera behind Ratchet turns by the right stick as a rate that ramps up: the stick
+// sets a target turn (0.0524 rad a tick at 0.75 of its travel, 0.1047 at full) and the camera's
+// turn grows toward it over about 30 ticks (half a second; 0.0035 rad a tick at full), whatever
+// the target, and stops the tick the stick is let go (measured on the box in Sarathos). A mouse made into that stick turned the view by a share of its motion that changed
+// thirty-fold with the speed of the motion: 120 px slowly turned about 17 degrees, 600 px in a
+// 5-tick flick about 5. So the mouse turns the camera's own angles itself, in proportion to its
+// motion, that same tick, with no ramp, smoothing or top speed, and leaves the stick at rest.
+//
+// The camera's state lies 0x13A730 bytes past the view rows the port's profile reads (level 0's
+// 0x22C9E0, relocated to the level loaded; the player's block, whose health is 0x13BAA0 past his
+// place the same way): in Sarathos rows 0x22CCE0 and yaw 0x367410, in Boot Camp 0x2301E0 and
+// 0x36A910. Seen there (all floats, radians):
+constexpr std::uint32_t kL00CameraRows = 0x0022C9E0u;  // the view's rows: forward, left, up
+constexpr std::uint32_t kFollowFromRows = 0x13A730u;
+constexpr std::uint32_t kFollowYaw = 0x00u;        // the heading about z, -pi..pi
+constexpr std::uint32_t kFollowFastTurn = 0x08u;   // the full stick's turn a tick (0.1047)
+constexpr std::uint32_t kFollowTurn = 0x0Cu;       // the stick's turn a tick at 0.75 (0.0524)
+constexpr std::uint32_t kFollowTurnRamp = 0x10u;   // the turn's growth a tick (0.0035)
+constexpr std::uint32_t kFollowPitch = 0x20u;      // > 0 looks down
+constexpr std::uint32_t kFollowPitchDown = 0x74u;  // its limit looking down (1.4835, 85 degrees)
+constexpr std::uint32_t kFollowPitchUp = 0x78u;    // its limit looking up (-1.2217, -70 degrees)
+constexpr std::uint32_t kRamBytes = 32u << 20;
+// Radians a pixel of mouse motion turns the follow camera at sensitivity 1: the shared direct look's
+// (kbm::DirectLook, 0.0015) times this, 0.002, which is the turn the stick-made mouse gave a steady
+// 600 pixels a second (the speed it was most even at), so the sensitivity the player chose feels
+// about the same, only even.
+constexpr float kFollowMouseScale = 1.35f;
+// How far the view's heading may be from the camera's yaw (beyond the last tick's own turn) for
+// the view to be this camera's: a cutscene's, a vehicle's or another camera's view is not.
+constexpr float kFollowViewSlack = 0.05f;
+constexpr float kPi = 3.14159265f;
+
+// The player's state word in each level's player block (5dcebb57d): 0 where it is not known.
+// While Ratchet drives (49) or mans a turret (152) the right stick steers or aims, so the mouse is
+// that stick there, as before.
+constexpr std::uint32_t player_state_address(int level) {
+    switch (level) {
+        case 1: return 0x2304D0u;
+        case 2: return 0x22D050u;
+        case 4: return 0x22CFD0u;
+        case 5: return 0x22D410u;
+        case 10: return 0x22D210u;
+        default: return 0u;
+    }
+}
+constexpr std::int32_t kStateVehicle = 49;
+constexpr std::int32_t kStateTurret = 152;
+
 openrac::Mod* s_mod = nullptr;
+float s_follow_last_turn = 0.0f;  // the yaw the mouse turned the follow camera by last tick
 kbm::Settings s_set;
 kbm::Virtual s_pad;
 kbm::KeyStick s_keys;
@@ -134,6 +185,7 @@ void read_settings(openrac::Mod& mod) {
     s_set = kbm::read_settings(mod, kTicksPerSecond);
     apply_rac4_defaults(s_set);
     read_pad_binds(mod);
+    mod.info(std::string("direct mouse camera ") + (s_set.direct_look ? "on" : "off"));
 }
 
 // Whether one of a D-pad key's binds is held, or went down since the last tick. The same rule as
@@ -209,6 +261,88 @@ std::uint16_t rac4_buttons_for(Context where, kbm::ActionSet held, const openrac
         set((held & pad_bit(i)) != 0, kPadKeys[i].button);
     }
     return b;
+}
+
+float wrap_pi(float a) {
+    while (a > kPi) {
+        a -= 2.0f * kPi;
+    }
+    while (a < -kPi) {
+        a += 2.0f * kPi;
+    }
+    return a;
+}
+
+const char* follow_turn_why(float dx, float dy);
+
+// The follow camera turned by (dx, dy) pixels of motion (the mouse's at kFollowMouseScale, the
+// gyro's already in DirectLook's pixels), if it is the camera that shows the view now: true when it
+// was (even for no motion: the right stick then stays at rest), false to fall back on the stick.
+// The log says which it is whenever that changes, and why the stick.
+bool follow_turn(float dx, float dy) {
+    static std::string s_said;
+    const char* why = follow_turn_why(dx, dy);
+    const std::string now = why == nullptr ? std::string("the follow camera itself")
+                                           : std::string("the right stick (") + why + ")";
+    if (now != s_said) {
+        s_said = now;
+        s_mod->info("the mouse turns " + now);
+    }
+    return why == nullptr;
+}
+
+// Null when the follow camera was turned (or would be, for no motion); else why not.
+const char* follow_turn_why(float dx, float dy) {
+    openrac::Memory m = s_mod->memory();
+    const int level = openrac_guest_overlay();
+    const std::uint32_t state_at = player_state_address(level);
+    if (state_at != 0) {
+        const std::int32_t state = m.read<std::int32_t>(state_at);
+        if (state == kStateVehicle || state == kStateTurret) {
+            return "a vehicle or turret";
+        }
+    }
+    const std::uint32_t rows = s_mod->relocate_level(0, kL00CameraRows);
+    if (level <= 0 || rows < 0x00100000u || rows + kFollowFromRows + 0x80u > kRamBytes) {
+        return "no level";
+    }
+    const std::uint32_t cam = rows + kFollowFromRows;
+    const float yaw = m.read<float>(cam + kFollowYaw);
+    const float fast = m.read<float>(cam + kFollowFastTurn);
+    const float turn = m.read<float>(cam + kFollowTurn);
+    const float ramp = m.read<float>(cam + kFollowTurnRamp);
+    const float pitch = m.read<float>(cam + kFollowPitch);
+    const float down = m.read<float>(cam + kFollowPitchDown);
+    const float up = m.read<float>(cam + kFollowPitchUp);
+    // The camera's own numbers, as seen: anything else is not this camera (or not yet set up).
+    const bool sane = std::isfinite(yaw) && std::fabs(yaw) <= kPi + 0.01f && turn > 0.0f
+                      && fast >= turn && fast < 1.0f && ramp > 0.0f && ramp < 0.1f
+                      && up < 0.0f && up > -1.6f && down > 0.0f && down < 1.6f
+                      && std::isfinite(pitch) && pitch >= up - 0.01f && pitch <= down + 0.01f;
+    if (!sane) {
+        return "no follow camera";
+    }
+    // The view on screen is this camera's: its heading is the camera's yaw (give or take the last
+    // tick's turn, the game's or the mouse's).
+    const float fx = m.read<float>(rows);
+    const float fy = m.read<float>(rows + 4u);
+    if (!(fx * fx + fy * fy > 0.0025f)
+        || std::fabs(wrap_pi(std::atan2(fy, fx) - yaw))
+               > kFollowViewSlack + fast + std::fabs(s_follow_last_turn)) {
+        return "another camera has the view";
+    }
+    s_follow_last_turn = 0.0f;
+    if (dx == 0.0f && dy == 0.0f) {
+        return nullptr;
+    }
+    // DirectLook's senses: mouse right turns right (yaw falls, as the stick's right does), mouse
+    // down looks down (pitch rises), unless Invert is on.
+    const float d_yaw = kbm::DirectLook::yaw(dx, dy, s_set.look);
+    const float d_pitch = kbm::DirectLook::pitch(dx, dy, s_set.look);
+    m.write<float>(cam + kFollowYaw, wrap_pi(yaw + d_yaw));
+    m.write<float>(cam + kFollowPitch, std::clamp(pitch + d_pitch, up, down));
+    s_follow_last_turn = d_yaw;
+    return nullptr;
 }
 
 void step(const openrac_input* in, const kbm::PadState& pad) {
@@ -287,15 +421,27 @@ void step(const openrac_input* in, const kbm::PadState& pad) {
     if (!ring && (t.play || gyro.on) && !pad.look) {
         // Deadlocked's positive pad right-stick X turns the camera right, so mouse X keeps that
         // same sign. Gyro yaw already follows the pad convention.
-        const float dx = (t.play ? in->mouse_dx : 0.0f) + gyro.dx;
-        const float dy = (t.play ? in->mouse_dy : 0.0f) + gyro.dy;
-        // Deadlocked's Lock-Strafe right stick is rate-based. A three-tick filter softens sparse
-        // mouse events on both axes while returning smoothly to centre and never fighting a pad.
-        s_look.step_rate(dx, dy, s_set.look);
-        s_pad.right_x = s_look.x;
-        s_pad.right_y = s_look.y;
+        const float mouse_dx = t.play ? in->mouse_dx : 0.0f;
+        const float mouse_dy = t.play ? in->mouse_dy : 0.0f;
+        // The camera behind Ratchet: the mouse turns it itself (follow_turn), the stick at rest.
+        if (s_set.direct_look
+            && follow_turn(
+                mouse_dx * kFollowMouseScale + gyro.dx, mouse_dy * kFollowMouseScale + gyro.dy
+            )) {
+            s_look.reset();
+        } else {
+            const float dx = mouse_dx + gyro.dx;
+            const float dy = mouse_dy + gyro.dy;
+            // Any other camera (a vehicle's, a turret's): the right stick, a rate. A three-tick
+            // filter softens sparse mouse events on both axes while returning smoothly to centre
+            // and never fighting a pad.
+            s_look.step_rate(dx, dy, s_set.look);
+            s_pad.right_x = s_look.x;
+            s_pad.right_y = s_look.y;
+        }
     } else {
         s_look.reset();
+        s_follow_last_turn = 0.0f;
     }
 }
 

@@ -37,6 +37,13 @@ set *Button icons* to *Always keys* or *Always gamepad*.
 - In rac1's turrets (Batalia, Gaspar, Hoven) the mouse aims the turret
   directly, by the same angle for each pixel, within the turret's own range.
   The keys and a pad's left stick aim it as before.
+- Deadlocked: the mouse turns the camera behind Ratchet directly too (its yaw and
+  tilt, 0.002 radians a pixel at sensitivity 1). The game's own right stick
+  speeds the camera up over about half a second and tops out at a set speed, so
+  a mouse made into that stick turned it by a different amount for the same
+  motion at every speed: a quick 600-pixel flick turned it about 5 degrees,
+  the same 600 pixels slowly about 60. *Direct mouse camera* off gives that
+  stick back. Vehicles and turrets always take the mouse as the stick.
 - Other cameras (scenes, GC's ship and vehicles) get the mouse as the right
   stick. A pad's right stick always wins.
 
@@ -139,6 +146,7 @@ strafe keeps no key: Ratchet strafes while you fire), X takes the last weapon.
 | Lock the cursor in play | on | Off: free cursor, no mouse camera |
 | Mouse with a gamepad | on | The mouse turns the camera on the pad too |
 | Low-latency mouse camera | off | Frames show the mouse's turn before the tick |
+| Deadlocked: Direct mouse camera | on | The mouse turns the camera itself, not as the right stick |
 | Gyro aiming | Off | *Always* or *Only while aiming* |
 | Gyro sensitivity | 2.0 | Camera turn for a turn of the controller |
 | Gyro smoothing | 3 | Degrees a second below which turns are smoothed |
