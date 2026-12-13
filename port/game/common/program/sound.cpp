@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
@@ -54,7 +55,9 @@ long g_sound_retry_frame = 0;
 // OPENRAC_AUDIO_DUMP=FILE: the mix as the device gets it, as a WAV file. The header's sizes are
 // written when the output closes; a run killed before that leaves them 0, with the samples there.
 std::FILE* g_dump = nullptr;
+std::mutex g_dump_mutex;
 std::atomic<std::uint64_t> g_dump_bytes{0};
+std::atomic<bool> g_movie_dump{false};
 
 // OPENRAC_VIDEO_DUMP's clock (platform/video_dump.h): the sample frames written, read on the
 // drawing thread while the output writes them.
@@ -91,6 +94,7 @@ std::array<std::uint8_t, 44> wav_header(std::uint32_t data_bytes) {
 }
 
 void open_dump() {
+    std::lock_guard<std::mutex> lock(g_dump_mutex);
     const std::optional<std::string_view> path = env::value(env::Var::AudioDump);
     if (!path || g_dump != nullptr) {
         return;
@@ -106,6 +110,7 @@ void open_dump() {
 }
 
 void write_dump(std::span<const std::int16_t> samples) {
+    std::lock_guard<std::mutex> lock(g_dump_mutex);
     if (g_dump != nullptr) {
         g_dump_bytes += std::fwrite(samples.data(), sizeof(std::int16_t), samples.size(), g_dump)
                         * sizeof(std::int16_t);
@@ -114,6 +119,8 @@ void write_dump(std::span<const std::int16_t> samples) {
 
 // After the output has closed: no thread is writing.
 void close_dump() {
+    std::lock_guard<std::mutex> lock(g_dump_mutex);
+    g_movie_dump.store(false, std::memory_order_relaxed);
     if (g_dump == nullptr) {
         return;
     }
@@ -202,9 +209,30 @@ void audio_tick() {
         static_cast<std::size_t>(platform::kAudioRate / tick_rate()) * 2
     );
     openrac_sound_render(samples.data(), samples.size() / 2);
-    // OPENRAC_AUDIO_DUMP works here too: the tick's samples, as a device would have had them.
-    open_dump();
+    if (!g_movie_dump.load(std::memory_order_relaxed)) {
+        // OPENRAC_AUDIO_DUMP works here too: the tick's samples, as a device would have had them.
+        open_dump();
+        write_dump(samples);
+    }
+#endif
+}
+
+void set_movie_audio_dump(bool active) {
+#ifdef OPENRAC_FRONTEND
+    if (active) {
+        open_dump();
+    }
+    g_movie_dump.store(active, std::memory_order_relaxed);
+#else
+    (void)active;
+#endif
+}
+
+void dump_movie_audio(std::span<const std::int16_t> samples) {
+#ifdef OPENRAC_FRONTEND
     write_dump(samples);
+#else
+    (void)samples;
 #endif
 }
 
@@ -242,7 +270,9 @@ void open_sound(bool report) {
             audio::to_int16(mix, samples);
             const audio::Limiter::Taken taken = limiter.take();
             openrac_sound_limited(taken.limited, taken.lowest);
-            write_dump(samples);
+            if (!g_movie_dump.load(std::memory_order_relaxed)) {
+                write_dump(samples);
+            }
         },
         ahead
     );

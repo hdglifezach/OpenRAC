@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <optional>
 #include <span>
@@ -17,10 +18,14 @@
 #include <vector>
 
 #include "common/breadcrumbs.h"
+#include "common/env.h"
 #include "common/log.h"
 #include "common/precise_wait.h"
 #include "openrac/game_host.h"
+#include "program/control.h"
 #include "program/program.h"
+
+extern "C" int openrac_turbo;
 
 #if defined(OPENRAC_FRONTEND) && defined(OPENRAC_MOVIES)
 #include "frontend.h"
@@ -89,31 +94,66 @@ int play_movie(
         player->movie().audio_channel() ? int(*player->movie().audio_channel()) : -1
     );
     std::string error;
-    auto output = platform::AudioOutput::open(error);
+    std::unique_ptr<platform::AudioOutput> output;
 
-    if (!output) {
-        log::warn("movie: no sound ({})", error);
+    if (!audio_ticked()) {
+        output = platform::AudioOutput::open(error);
+
+        if (!output) {
+            log::warn("movie: no sound ({})", error);
+        }
     }
 
     const int rate = tick_rate();
     const std::size_t per_blank = static_cast<std::size_t>(platform::kAudioRate / rate);
     std::vector<std::int16_t> samples(per_blank * 2);
+    std::vector<std::int16_t> dump_samples;
     std::vector<std::uint8_t> rgba;
     std::shared_ptr<const media::VideoFrame> shown;
     std::uint16_t previous = 0xFFFF;
     int skipped = 0;
-    auto pace = [&] {
-        using namespace std::chrono;
-        const auto now = steady_clock::now();
 
-        if (g_next_frame.time_since_epoch().count() == 0
-            || now > g_next_frame + milliseconds(100)) {
-            g_next_frame = now;
+    // While a movie owns audio playback, route OPENRAC_AUDIO_DUMP from its blanks instead of the
+    // game's background mixer so FMV dialogue and trailers are captured intact.
+    struct MovieAudioDump {
+        explicit MovieAudioDump(bool on) {
+            if (on) {
+                set_movie_audio_dump(true);
+            }
         }
 
-        g_next_frame += microseconds(1000000 / rate);
-        precise_wait::until(g_next_frame);
+        ~MovieAudioDump() { set_movie_audio_dump(false); }
+    } movie_dump(true);
+
+    static const bool uncapped =
+        env::flag(env::Var::Uncapped) || control::requested();
+    auto check_stop = [&] {
+        if ((g_options.frames >= 0 && g_frame >= g_options.frames) || control::quitting()) {
+            set_movie_audio_dump(false);
+            if (g_window) {
+                leave();
+            }
+            std::exit(0);
+        }
+    };
+    auto pace = [&] {
+        // Skip frame sleep only when uncapped without a live audio device (audio_ticked / silent);
+        // with a live output open, keep 1x pacing so queued audio does not outrun playback.
+        if ((!uncapped && openrac_turbo == 0) || output) {
+            using namespace std::chrono;
+            const auto now = steady_clock::now();
+
+            if (g_next_frame.time_since_epoch().count() == 0
+                || now > g_next_frame + milliseconds(100)) {
+                g_next_frame = now;
+            }
+
+            g_next_frame += microseconds(1000000 / rate);
+            precise_wait::until(g_next_frame);
+        }
         g_frame++;
+        control::tick();
+        check_stop();
     };
 
     // The touch pad shows its skip button while Start skips the movie.
@@ -137,13 +177,28 @@ int play_movie(
     } movie_playing(overlay != nullptr);
 
     for (std::uint64_t blank = 0;; ++blank) {
+        check_stop();
+        const std::size_t got = player->read_audio(samples);
+
         if (output) {
             output->set_gain(settings::output_gain());
-            const std::size_t got = player->read_audio(samples);
-
             if (got > 0) {
                 output->queue(std::span<const std::int16_t>(samples.data(), got * 2));
             }
+        }
+
+        if (!audio_ticked()) {
+            if (const float gain = settings::output_gain(); gain < 1.0f) {
+                dump_samples.resize(samples.size());
+                for (std::size_t i = 0; i < samples.size(); ++i) {
+                    dump_samples[i] = static_cast<std::int16_t>(static_cast<float>(samples[i]) * gain);
+                }
+                dump_movie_audio(dump_samples);
+            } else {
+                dump_movie_audio(samples);
+            }
+        } else {
+            dump_movie_audio(samples);
         }
 
         const std::uint64_t handed = (blank + 1) * per_blank;
@@ -211,12 +266,17 @@ int play_movie(
         crash::breadcrumb(crash::BreadcrumbThread::Main, "movie fade-out started");
     }
     for (int step = 0; step <= 4 && shown && overlay == nullptr; ++step) {
-        frontend::show_picture(
-            rgba.data(),
-            int(shown->width),
-            int(shown->height),
-            step >= 4 ? 1.0f : float(step + 1) / 4.0f
-        );
+        if (!frontend::show_picture(
+                rgba.data(),
+                int(shown->width),
+                int(shown->height),
+                step >= 4 ? 1.0f : float(step + 1) / 4.0f
+            )) {
+            set_movie_audio_dump(false);
+            leave();
+        }
+        std::fill(samples.begin(), samples.end(), std::int16_t{0});
+        dump_movie_audio(samples);
         pace();
     }
 

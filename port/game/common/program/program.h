@@ -15,6 +15,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <span>
 
 #include "openrac/guest.h"
 #include "program/options.h"
@@ -115,6 +116,11 @@ bool audio_ticked();
 
 // Renders one tick's samples and drops them, with OPENRAC_AUDIO_TICKED and a window (audio_ticked).
 void audio_tick();
+
+// Marks whether play_movie currently owns OPENRAC_AUDIO_DUMP (suppresses game mixer writes
+// while a movie plays) and appends decoded 48 kHz stereo movie samples to the dump when active.
+void set_movie_audio_dump(bool active);
+void dump_movie_audio(std::span<const std::int16_t> samples);
 
 #ifdef OPENRAC_FRONTEND
 // Every way out runs this (at exit, or in leave): the output's thread stops before the globals it
