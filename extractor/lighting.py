@@ -212,15 +212,27 @@ def light_vertex(bank, normal: list[int], colour: int, select: int) -> tuple[int
     return (fmin(acc[0], clamp) & 0xFF, fmin(acc[1], clamp) & 0xFF, fmin(acc[2], clamp) & 0xFF, acc[3] & 0xFF)
 
 
-def light_records(records: bytes, single: int, bank, table) -> list[tuple[int, int, int, int]]:
+def light_records(
+    records: bytes, single: int, bank, table, shadow_scale: bool = False
+) -> list[tuple[int, int, int, int]]:
     """A fragment's colours from its 8-byte light records (position offset, azimuth,
     elevation, 5:5:5:1 colour, set selector), one per position. `single` is the header's
-    whole-fragment set (byte 0x34, signed; negative: each vertex's own selector)."""
+    whole-fragment set (byte 0x34, signed; negative: each vertex's own selector).
+    With `shadow_scale` (Deadlocked LightTfrags 0x004E4654, when header byte 0x2D bit 0 is set),
+    byte 1 of each record is a 0..128 per-vertex AO/shadow multiplier applied to the lit RGB
+    (and alpha clamped at >= 0x80)."""
     out = []
-    for _offset, azimuth, elevation, colour, select in struct.iter_unpack("<HBBHH", records):
+    for offset, azimuth, elevation, colour, select in struct.iter_unpack("<HBBHH", records):
         if single >= 0:
             select = single & 0xF
-        out.append(light_vertex(bank, decode_normal(table, azimuth, elevation), colour, select))
+        r, g, b, a = light_vertex(bank, decode_normal(table, azimuth, elevation), colour, select)
+        if shadow_scale:
+            scale = offset >> 8
+            r = (r * scale) >> 7
+            g = (g * scale) >> 7
+            b = (b * scale) >> 7
+            a = max((a * scale) >> 7, 0x80)
+        out.append((r, g, b, a))
     return out
 
 

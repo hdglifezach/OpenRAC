@@ -199,8 +199,9 @@ class PortLevelWriter(LevelWriter):
         # The terrain block (usually at the core's start, offset 0); the flight world has none.
         tfrags, = unpack("<I", level.index, 0x08)
         has_terrain = not getattr(level, "no_terrain", False)
-        self.write_terrain(terrain(level.block(tfrags), lod, terrain_lights, problems)
-                           + chunk_terrain(level, lod, terrain_lights, problems)
+        terrain_kw = {"shadow_scale": True} if fmt.tfrag_shadow_scale else {}
+        self.write_terrain(terrain(level.block(tfrags), lod, terrain_lights, problems, **terrain_kw)
+                           + chunk_terrain(level, lod, terrain_lights, problems, **terrain_kw)
                            if has_terrain else [], lod)
         ties = tie_classes(level)
         tie_placements = tie_instances(level.instances, ties, fmt, problems)
@@ -277,12 +278,14 @@ class PortLevelWriter(LevelWriter):
                               for r, g, b, a in gc_tie_colours.decode_slots(entry, count)]
                 if p["class_id"] not in self.tie_relight:
                     flat = gc_tie_colours.flat_colour(blob)
+                    scales = gc_tie_colours.slot_scales(blob)
                     self.tie_relight[p["class_id"]] = {
                         "scale": gc_tie_colours.class_scale(blob),
                         "slot_normals": gc_tie_colours.slot_normal_codes(blob),
                         "slot_positions": gc_tie_colours.slot_positions(blob),
                         "vertex_slots": [x for ref in gc_tie_colours.vertex_slot_refs(blob) for x in ref],
-                        **({"flat_colour": flat} if flat is not None else {})}
+                        **({"flat_colour": flat} if flat is not None else {}),
+                        **({"slot_scales": scales} if scales is not None else {})}
             except (struct.error, IndexError) as exc:
                 if level.problems is not None:
                     level.problems.append(f"tie instance {p['index']}: colours not read ({exc})")

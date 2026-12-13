@@ -177,7 +177,10 @@ def refinement(data, start, header, vu, origin, positions, infos):
     return indices, strips
 
 
-def fragment(data: bytes, table_offset: int, header: bytes, lod: int, name: str, lights=None) -> Mesh:
+def fragment(
+    data: bytes, table_offset: int, header: bytes, lod: int, name: str, lights=None,
+    shadow_scale: bool = False
+) -> Mesh:
     """One tfrag: common vertices, then LOD-2 strips or both refinements. With `lights`
     (the level's light bank and the normal table, lighting.py), each vertex gets the colour
     the game lights it with at level load, as RGBA / 128 (0x80 = 1.0 under MODULATE)."""
@@ -239,7 +242,10 @@ def fragment(data: bytes, table_offset: int, header: bytes, lod: int, name: str,
         # Keep unknown later-game light layouts on the existing unlit path.
         normal_records = list(struct.iter_unpack("<HBBHH", records))
         single = struct.unpack("<b", header[0x34:0x35])[0]
-        colours = lighting.light_records(records, single, *lights)
+        if shadow_scale and (header[0x2d] & 1):
+            colours = lighting.light_records(records, single, *lights, shadow_scale=True)
+        else:
+            colours = lighting.light_records(records, single, *lights)
         if len(colours) < len(positions):
             raise FormatError("terrain light records do not cover the positions")
         mesh.colours = []
@@ -262,7 +268,10 @@ def fragment(data: bytes, table_offset: int, header: bytes, lod: int, name: str,
     return mesh
 
 
-def terrain(data: bytes, lod: int = 0, lights=None, problems: list | None = None) -> list[Mesh]:
+def terrain(
+    data: bytes, lod: int = 0, lights=None, problems: list | None = None,
+    shadow_scale: bool = False
+) -> list[Mesh]:
     """Every fragment of a tfrag block at one static LOD, as Terrain_NNN meshes (lit when
     `lights` is given, as fragment() says). PROBLEMS (a later game's level.problems): a fragment
     that does not decode is left out and noted there instead of stopping the level."""
@@ -274,7 +283,8 @@ def terrain(data: bytes, lod: int = 0, lights=None, problems: list | None = None
     for i in range(count):
         try:
             header = table[i * FRAGMENT_SIZE:(i + 1) * FRAGMENT_SIZE]
-            meshes.append(fragment(data, table_offset, header, lod, f"Terrain_{i:03}", lights))
+            meshes.append(fragment(data, table_offset, header, lod, f"Terrain_{i:03}", lights,
+                                   shadow_scale=shadow_scale))
         except FormatError as exc:
             if problems is None:
                 raise FormatError(f"terrain fragment {i}: {exc}") from exc

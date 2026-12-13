@@ -1315,6 +1315,9 @@ bool load_level(
                 for (const json::Value& n : r["slot_positions"].items()) {
                     relight.positions.push_back(static_cast<std::int16_t>(n.number(0)));
                 }
+                for (const json::Value& n : r["slot_scales"].items()) {
+                    relight.scales.push_back(static_cast<std::uint8_t>(n.number(0)));
+                }
                 relight.scale = static_cast<float>(r["scale"].number(1.0));
                 tie_relight_class[id] = static_cast<int>(out.tie_relight_classes.size());
                 out.tie_relight_classes.push_back(std::move(relight));

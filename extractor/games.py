@@ -160,6 +160,7 @@ class Format:
     # reader of their own (Going Commando: its PatchTfragVertexLighting, 0x2F0468, is
     # LightTfrags and its shrubs' routine, 0x2E2C38, LightShrubs).
     world_lighting: bool = False
+    tfrag_shadow_scale: bool = False    # Deadlocked LightTfrags 0x004E4654 per-vertex AO/shadow scale byte
     class_names: bool = False
     packable: bool = False
     # Early access: a class or block that does not decode is left out and listed (level.problems)
@@ -237,7 +238,7 @@ RAC3 = Format("rac3", "Ratchet & Clank: Up Your Arsenal", ties=0x34, shrubs=0x40
               bound_textures=True, level_names=LEVEL_NAMES["rac3"], **LATER)
 RAC4 = Format("rac4", "Ratchet: Deadlocked", ties=0x08, shrubs=0x14, mobys=0x30, moby=DL_MOBY,
               tie_header=UYA_DL_TIE, ratchet_sequences=False, swizzled_textures=True, skeleton_3x4=True, maps_in_textures=True, bot_skins=True,
-              moby_animations=False, sky_short_shells=True, moby_lights=True, lights_in_art=True, tie_colours=0x20, world_lighting=True, moby_bangles=True,
+              moby_animations=False, sky_short_shells=True, moby_lights=True, lights_in_art=True, tie_colours=0x20, world_lighting=True, tfrag_shadow_scale=True, moby_bangles=True,
               level_names=LEVEL_NAMES["rac4"], **LATER)
 FORMATS = {f.game: f for f in (RAC1, RAC2, RAC3, RAC4)}
 

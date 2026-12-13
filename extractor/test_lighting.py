@@ -58,6 +58,39 @@ class Vertex(unittest.TestCase):
         bank = self.bank((4.0, 4.0, 4.0), (0.0, 0.0, -1.0))
         self.assertEqual(L.light_vertex(bank, L.decode_normal(table(), 0, 64), 0x7FFF, 0)[:3], (255, 255, 255))
 
+    def test_deadlocked_tfrag_shadow_scale(self):
+        # LightTfrags 0x004E4654: byte 1 of each 8-byte record scales lit RGB by scale >> 7,
+        # and floors alpha at 0x80.
+        bank = [[[0] * 4 for _ in range(4)] for _ in range(L.BANK_SETS)]
+        colour = 10 | 20 << 5 | 30 << 10 | 1 << 15  # (80, 160, 240, 128)
+        recs = struct.pack("<HBBHH", 64 << 8, 0, 64, colour, 0) + struct.pack("<HBBHH", 96 << 8, 0, 64, colour, 0)
+        self.assertEqual(L.light_records(recs, -1, bank, table(), shadow_scale=False),
+                         [(80, 160, 240, 128), (80, 160, 240, 128)])
+        self.assertEqual(L.light_records(recs, -1, bank, table(), shadow_scale=True),
+                         [(40, 80, 120, 128), (60, 120, 180, 128)])
+
+    def test_deadlocked_tie_header_and_shadow_scale(self):
+        import gc_tie_colours as G
+        # Build a synthetic Deadlocked tie class blob with the 16-byte 0xDEAD header at +0x34.
+        cls = bytearray(0x80)
+        struct.pack_into("<I", cls, 0x34, 0x50)
+        struct.pack_into("<H", cls, 0x38, 2)
+        struct.pack_into("<4I", cls, 0x50, 0x3F800000, 1, 0xDEAD, 0xDEAD)
+        # Two 8-byte slot records at 0x60: pos(3*s16? bytes 0..4), byte 5 = scale, u16 +6 = normal code.
+        struct.pack_into("<5BBH", cls, 0x60, 0, 0, 0, 0, 0, 64, 0x4000)
+        struct.pack_into("<5BBH", cls, 0x68, 0, 0, 0, 0, 0, 96, 0x4000)
+        self.assertEqual(G.slot_normal_codes(bytes(cls)), [0x4000, 0x4000])
+        self.assertEqual(G.slot_scales(bytes(cls)), [64, 96])
+        zero_set = [[0.0, 0.0, 0.0, 0.0], [0.0, 0.0, -1.0, 0.0], [0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]
+        identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+        lit = G.light_slots([(80, 160, 240, 128), (80, 160, 240, 128)], bytes(cls), identity, zero_set)
+        self.assertEqual(lit, [(40, 80, 120, 128), (60, 120, 180, 128)])
+        # With header flag bit 0 cleared, scales are not applied.
+        struct.pack_into("<I", cls, 0x54, 0)
+        self.assertIsNone(G.slot_scales(bytes(cls)))
+        lit_off = G.light_slots([(80, 160, 240, 128), (80, 160, 240, 128)], bytes(cls), identity, zero_set)
+        self.assertEqual(lit_off, [(80, 160, 240, 128), (80, 160, 240, 128)])
+
 
 
 class NormalTable(unittest.TestCase):

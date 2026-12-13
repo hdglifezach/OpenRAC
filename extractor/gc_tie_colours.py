@@ -77,6 +77,19 @@ def decode_slots(entry: bytes, count: int) -> list[tuple[int, int, int, int]]:
     return slots
 
 
+def _slot_records(cls: bytes) -> tuple[int, bool]:
+    """Start offset of the 8-byte slot records in CLS and whether Deadlocked's per-slot AO/shadow
+    scale pass (PatchTieVertexLighting 0x0062EF44) is active. Going Commando / UYA start the 8-byte
+    records directly at class +0x34; Deadlocked prefixes them with a 16-byte header
+    (f32, u32 flags, 0x0000DEAD, 0x0000DEAD) where bit 0 of flags enables scaling each slot's RGB
+    by record byte 5 >> 7 (with alpha floored at 0x80)."""
+    records, = struct.unpack_from("<I", cls, 0x34)
+    if records + 16 <= len(cls) and struct.unpack_from("<2I", cls, records + 8) == (0xDEAD, 0xDEAD):
+        flags, = struct.unpack_from("<I", cls, records + 4)
+        return records + 0x10, bool(flags & 1)
+    return records, False
+
+
 def light_slots(slots, cls: bytes, matrix: list[float], light_set) -> list[tuple[int, int, int, int]]:
     """The slots lit by LIGHT_SET (colour A with its back factor in w, direction A, colour B,
     direction B; floats) for an instance placed by MATRIX (column-major, as the gameplay file's).
@@ -103,7 +116,7 @@ def light_slots(slots, cls: bytes, matrix: list[float], light_set) -> list[tuple
                 for r in axes]
 
     r0, r1 = into(unit(l0)), into(unit(l1))
-    records, = struct.unpack_from("<I", cls, 0x34)
+    records, has_scale = _slot_records(cls)
     ceiling = _t32(65537.9)
     out = []
     for i, colour in enumerate(slots):
@@ -121,7 +134,14 @@ def light_slots(slots, cls: bytes, matrix: list[float], light_set) -> list[tuple
             a = _add(a, _mul(c1[k], d1))
             a = min(a, ceiling)
             lit.append(max(0, min(255, int(round((a - 65536.0) * 128)))))
-        out.append((lit[0], lit[1], lit[2], colour[3]))
+        r, g, b, a_ch = lit[0], lit[1], lit[2], colour[3]
+        if has_scale:
+            scale = cls[records + 8 * i + 5]
+            r = (r * scale) >> 7
+            g = (g * scale) >> 7
+            b = (b * scale) >> 7
+            a_ch = max((a_ch * scale) >> 7, 0x80)
+        out.append((r, g, b, a_ch))
     return out
 
 
@@ -254,8 +274,17 @@ def vertex_slot_refs(cls: bytes, lod: int = 0) -> list[tuple[int, int, int, int,
 def slot_normal_codes(cls: bytes) -> list[int]:
     """Each slot's normal code (class +0x34's 8-byte records, +6): azimuth | elevation << 8."""
     count, = struct.unpack_from("<H", cls, 0x38)
-    records, = struct.unpack_from("<I", cls, 0x34)
+    records, _ = _slot_records(cls)
     return [struct.unpack_from("<H", cls, records + 8 * i + 6)[0] for i in range(count)]
+
+
+def slot_scales(cls: bytes) -> list[int] | None:
+    """Deadlocked's per-slot AO/shadow scale bytes (0..128) when header bit 0 is set, else None."""
+    count, = struct.unpack_from("<H", cls, 0x38)
+    records, has_scale = _slot_records(cls)
+    if not has_scale:
+        return None
+    return [cls[records + 8 * i + 5] for i in range(count)]
 
 
 def vertex_normals(cls: bytes) -> list[Vec3]:
@@ -276,7 +305,7 @@ def slot_positions(cls: bytes) -> list[int]:
     """Each slot's position, s16 x, y, z in the class's units (class +0x34's 8-byte records): the
     point lights' pass places it by the instance's matrix times the class scale (+0x40) / 1024."""
     count, = struct.unpack_from("<H", cls, 0x38)
-    records, = struct.unpack_from("<I", cls, 0x34)
+    records, _ = _slot_records(cls)
     return [v for i in range(count) for v in struct.unpack_from("<3h", cls, records + 8 * i)]
 
 

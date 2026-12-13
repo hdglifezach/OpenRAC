@@ -34,6 +34,10 @@ struct TieRelightClass {
     // Each slot's position (s16 x, y, z) and the class scale: the point lights' pass places a slot
     // at the instance's matrix times the position times scale / 1024.
     std::vector<std::int16_t> positions;
+    // Deadlocked's per-slot AO/shadow scale bytes (0..128, PatchTieVertexLighting 0x0062EF44):
+    // applied after the point lights' pass as (c * scale) >> 7 (alpha floored at 0x80). Empty when
+    // the class does not use the pass.
+    std::vector<std::uint8_t> scales;
     float scale = 1.0f;
 };
 

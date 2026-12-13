@@ -399,14 +399,14 @@ class LevelWriter:
         return self.stats
 
 
-def chunk_terrain(level, lod: int, lights, problems) -> list[Mesh]:
+def chunk_terrain(level, lod: int, lights, problems, shadow_scale: bool = False) -> list[Mesh]:
     """The terrain of a later game's streamed chunks (level.chunks), its fragments named
     Terrain_cN_NNN; nothing for Ratchet & Clank's levels, which have none."""
     meshes = []
     for chunk, tfrags, _ in getattr(level, "chunks", ()):
         if tfrags is None:
             continue
-        for mesh in terrain(tfrags, lod, lights, problems):
+        for mesh in terrain(tfrags, lod, lights, problems, shadow_scale=shadow_scale):
             mesh.name = f"Terrain_c{chunk}_{mesh.name.removeprefix('Terrain_')}"
             meshes.append(mesh)
     return meshes

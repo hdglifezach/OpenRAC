@@ -128,9 +128,6 @@ void relight_tie(
         }
         lit[i] = v;
     }
-    if (cls.flat) {
-        lit[511] = bytes(*cls.flat);
-    }
 
     // The point lights' pass, on the lit slots (0x2F4688): the slot's position by the matrix's
     // columns times the class scale / 1024, its normal by the unit columns.
@@ -200,6 +197,22 @@ void relight_tie(
                 lit[i][k] = std::min(lit[i][k] + term, 255);
             }
         }
+    }
+
+    // Deadlocked's per-slot AO/shadow scale pass (PatchTieVertexLighting 0x0062EF44): runs after
+    // the point lights' pass and before slot 511 + remap.
+    if (!cls.scales.empty()) {
+        const std::size_t scaled = std::min(count, cls.scales.size());
+        for (std::size_t i = 0; i < scaled; ++i) {
+            const int sc = cls.scales[i];
+            lit[i][0] = (lit[i][0] * sc) >> 7;
+            lit[i][1] = (lit[i][1] * sc) >> 7;
+            lit[i][2] = (lit[i][2] * sc) >> 7;
+            lit[i][3] = std::max((lit[i][3] * sc) >> 7, 0x80);
+        }
+    }
+    if (cls.flat) {
+        lit[511] = bytes(*cls.flat);
     }
 
     // The class's remap, vertex by vertex (gc_tie_colours.mix).

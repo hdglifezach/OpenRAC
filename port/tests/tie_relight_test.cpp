@@ -93,10 +93,29 @@ void point_light() {
     CHECK(far[1] == kGrey);
 }
 
+void shadow_scales() {
+    // Deadlocked's per-slot AO/shadow scale pass (PatchTieVertexLighting 0x0062EF44): scales RGB
+    // after point lights by scale >> 7 and floors alpha at 0x80, leaving flat slot 511 untouched.
+    TieRelightClass cls = two_slots();
+    cls.scales = {64, 96};  // 0.5x on slot 0, 0.75x on slot 1
+    cls.flat = 0x80F0E0D0u;
+    cls.vertices.insert(cls.vertices.end(), {1, 511, 0, 0, 0});
+    const float set[16] = {1, 1, 1, 0, 0, 0, -1, 0, 0, 0, 0, 0, 0, 0, 1, 0};
+    const std::uint32_t slots[2] = {kGrey, kGrey};  // lit -> 0x80C0C0C0 (192)
+    std::vector<std::uint32_t> out;
+    relight_tie(cls, slots, identity(), std::span<const float, 16>(set, 16), out);
+    CHECK(out.size() == 4);
+    CHECK(out[0] == 0x80606060u);  // (192 * 64) >> 7 = 96 (0x60), alpha floored at 0x80
+    CHECK(out[1] == 0x80909090u);  // (192 * 96) >> 7 = 144 (0x90)
+    CHECK(out[2] == 0x80787878u);  // average of 96 and 144 = 120 (0x78)
+    CHECK(out[3] == 0x80F0E0D0u);  // flat slot 511 unscaled
+}
+
 }  // namespace
 
 int main() {
     directional();
     point_light();
+    shadow_scales();
     return openrac::test::result();
 }
