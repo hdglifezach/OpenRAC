@@ -325,7 +325,9 @@ void func_0045CA60(int a0, int a1, int a2) {
  * flags 0x801 as a Dual Viper shot); he, his bots, what he rides and the Battledome's lava tiles are skipped, and
  * whatever does not take damage from him takes none; bosses in a phase that takes none take none. Every live moby with
  * pvars gets one, at most 40 a tick (the ring holds 64), over the level's moby list (level 0's first
- * / end words 0x00222454 / 0x00222470, 0x100-byte mobys; state +0x20, -1 ends the list). */
+ * / end words 0x00222454 / 0x00222470, 0x100-byte mobys; state +0x20, -1 ends the list). Two passes,
+ * then ten follow-ups over the mobys hit (one a second): one still alive whose hit is gone (taken
+ * without dying, or lost before it could take it) is hit again, and the last says what still lives. */
 #define MOBY_FIRST_L00 0x00222454u
 #define MOBY_END_L00 0x00222470u
 #define MOBY_SIZE 0x100u
@@ -334,7 +336,19 @@ void func_0045CA60(int a0, int a1, int a2) {
 #define MOBY_PVARS 0xACu
 #define MOBY_CLASS 0xBCu
 #define DAMAGE_DIRECT_L00 0x005E8398u
+/* The damage ring (level 0's 0x0023EBC0, 64 entries of 0x40 bytes: +0x20 damager, +0x24 flags, +0x2C
+ * damage, +0x3C the moby hit; func_L00_005E8398 / 005E8490 fill it, the next entry's index at level
+ * 0's 0x0023EB54). */
+#define DAMAGE_RING_L00 0x0023EBC0u
+#define DAMAGE_ENTRY 0x40u
+#define DAMAGE_ENTRIES 64u
+#define DAMAGE_TARGET 0x3Cu
 #define KILLS_PER_TICK 40
+/* After the two passes the mobys hit are looked at again every FOLLOW_EVERY ticks, FOLLOW_UPS times:
+ * one still alive whose hit is no longer waiting for it is hit again (see hit_waiting). */
+#define FOLLOW_UPS 10
+#define FOLLOW_EVERY 60
+#define TRACKED 1024
 /* Never hit: Ratchet's two combat bots (class 9867) and the Battledome's lava tiles and spikes (8432,
  * the path to the dome). The bots can still be downed by the blasts of the enemies dying around them
  * (seen in the Battledome check; D-pad Down resurrects them, as after any fight). */
@@ -344,16 +358,28 @@ static int spared(int16_t cls) {
 #define KILL_RAM_END 0x02000000u
 
 static struct {
-    int passes;   /* passes over the list still to make */
-    gaddr next;   /* the next moby of this pass */
-    gaddr in;     /* the hit (MobyColDamageIn) in guest memory */
+    int passes;       /* passes over the list still to make */
+    gaddr next;       /* the next moby of this pass */
+    gaddr in;         /* the hit (MobyColDamageIn) in guest memory */
     int hit, level, near_logged;
+    int follow_ups;   /* looks at the mobys hit still to make */
+    long follow_wait; /* ticks to the next one */
+    int follow_next;  /* the next tracked moby of the look under way (-1: none under way) */
+    int rehit;        /* mobys hit again by the follow-ups */
+    int tracked;      /* the mobys hit, with their class and pvars (to see one die and its place reused) */
+    gaddr moby[TRACKED], pvars[TRACKED];
+    int16_t cls[TRACKED];
 } kill;
 
 static void kill_all(void) {
     kill.passes = 2; /* a second pass catches what the first one's deaths spawned */
     kill.next = 0;
     kill.hit = 0;
+    kill.rehit = 0;
+    kill.tracked = 0;
+    kill.follow_ups = 0;
+    kill.follow_next = -1;
+    kill.level = openrac_game_loaded_overlay();
     fprintf(stderr, "[info] rac4 test menu: kill all enemies on level %d\n", openrac_game_loaded_overlay());
 }
 
@@ -361,6 +387,22 @@ static int32_t word_at(gaddr at) {
     int32_t v;
     memcpy(&v, G(at), 4);
     return v;
+}
+
+/* 1 while the moby's damage slot holds a hit its update has not taken yet: the slot's ring entry still
+ * names it. A slot whose entry the ring has since given to another moby is stale, no hit at all: a moby
+ * hit while it takes no damage yet (an Alien Soil swarmer still rising from the soil, class 9215 state
+ * 3) keeps the slot until later hits reuse the entry, and then never takes it (func_L00_005684C0 and the
+ * like answer "no hit" for an entry naming another moby and leave the slot as it is). The game's own
+ * hits give such a moby a new entry (func_L00_005E8398 does when the entry names another), and so does
+ * kill all now; before, it took every slot but 0xFF for a hit waiting and never hit those mobys again
+ * (invulnerable "ghosts" after B was pressed while a wave spawned). */
+static int hit_waiting(gaddr ring, gaddr m) {
+    const uint8_t slot = *(uint8_t*)G(m + MOBY_DAMAGE_SLOT);
+    if (slot == 0xFFu || slot >= DAMAGE_ENTRIES) {
+        return 0;
+    }
+    return (gaddr)word_at(ring + slot * DAMAGE_ENTRY + DAMAGE_TARGET) == m;
 }
 
 /* Ratchet's moby: the one standing where the hero is (openrac_game_hero), else the first live moby of
@@ -412,21 +454,84 @@ static gaddr hero_moby(gaddr first, gaddr end) {
     return 0;
 }
 
+static void track(gaddr m, int16_t cls) {
+    for (int i = 0; i < kill.tracked; i++) {
+        if (kill.moby[i] == m) {
+            return;
+        }
+    }
+    if (kill.tracked < TRACKED) {
+        kill.moby[kill.tracked] = m;
+        kill.pvars[kill.tracked] = (gaddr)word_at(m + MOBY_PVARS);
+        kill.cls[kill.tracked] = cls;
+        ++kill.tracked;
+    }
+}
+
+/* One lethal hit of Ratchet's on the moby, through the game's mobyCollDamageDirect. */
+static void hit_moby(gaddr m, gaddr direct) {
+    const uint64_t ints[8] = {m, kill.in, 0, 0, 0, 0, 0, 0};
+    const float floats[8] = {0};
+    float result = 0.0f;
+    (void)openrac_guest_call_regs(direct, ints, floats, &result, 0);
+}
+
+/* At the follow-ups' end: what is still alive of what was hit, by class (a boss in a phase that takes
+ * no damage, a moby whose damage needs something else first). */
+static void log_survivors(int overlay) {
+    int16_t classes[16];
+    int counts[16], kinds = 0, alive = 0;
+    for (int i = 0; i < kill.tracked; i++) {
+        if (kill.cls[i] < 0) {
+            continue;
+        }
+        const gaddr m = kill.moby[i];
+        int16_t cls;
+        memcpy(&cls, G(m + MOBY_CLASS), 2);
+        if ((int8_t)*(uint8_t*)G(m + MOBY_STATE) < 0 || cls != kill.cls[i]) {
+            continue;
+        }
+        ++alive;
+        int k = 0;
+        while (k < kinds && classes[k] != cls) {
+            ++k;
+        }
+        if (k == kinds && kinds < 16) {
+            classes[kinds] = cls;
+            counts[kinds++] = 0;
+        }
+        if (k < kinds) {
+            ++counts[k];
+        }
+    }
+    char text[256] = "";
+    size_t n = 0;
+    for (int k = 0; k < kinds && n + 24 < sizeof text; k++) {
+        n += (size_t)snprintf(text + n, sizeof text - n, " %d x%d", (int)classes[k], counts[k]);
+    }
+    fprintf(stderr, "[info] rac4 test menu: kill all done on level %d: %d mobys hit, %d hit again, %d still alive:%s\n",
+            overlay, kill.tracked, kill.rehit, alive, alive ? text : " none");
+}
+
 static void kill_step(int overlay) {
-    if (kill.passes <= 0 || overlay < 1 || overlay > 75) {
+    if ((kill.passes <= 0 && kill.follow_ups <= 0) || overlay < 1 || overlay > 75) {
+        return;
+    }
+    if (overlay != kill.level) { /* the level changed under it */
+        kill.passes = kill.follow_ups = 0;
         return;
     }
     const gaddr first = (gaddr)word_at(openrac_relocate_level_data(0, MOBY_FIRST_L00));
     const gaddr end = (gaddr)word_at(openrac_relocate_level_data(0, MOBY_END_L00));
     if (first == 0 || end <= first || end > KILL_RAM_END || (end - first) % MOBY_SIZE != 0) {
         fprintf(stderr, "[info] rac4 test menu: kill all: no moby list on level %d\n", overlay);
-        kill.passes = 0;
+        kill.passes = kill.follow_ups = 0;
         return;
     }
     const gaddr hero = hero_moby(first, end);
     if (hero == 0) {
         fprintf(stderr, "[info] rac4 test menu: kill all: Ratchet's moby not found on level %d; nothing done\n", overlay);
-        kill.passes = 0;
+        kill.passes = kill.follow_ups = 0;
         return;
     }
     if (kill.in == 0) {
@@ -440,10 +545,48 @@ static void kill_step(int overlay) {
     memcpy(in + 0x14, &flags, 4);
     memcpy(in + 0x1C, &lethal, 4);
     const gaddr direct = openrac_relocate_level_code(0, DAMAGE_DIRECT_L00);
+    const gaddr ring = openrac_relocate_level_data(0, DAMAGE_RING_L00);
+    int done = 0;
+    if (kill.passes <= 0) {
+        /* A follow-up: the mobys hit, again where they still live and their hit is gone. */
+        if (kill.follow_next < 0) {
+            if (--kill.follow_wait > 0) {
+                return;
+            }
+            kill.follow_next = 0;
+        }
+        for (; kill.follow_next < kill.tracked && done < KILLS_PER_TICK; kill.follow_next++) {
+            const int i = kill.follow_next;
+            if (kill.cls[i] < 0) {
+                continue;
+            }
+            const gaddr m = kill.moby[i];
+            int16_t cls;
+            memcpy(&cls, G(m + MOBY_CLASS), 2);
+            if ((int8_t)*(uint8_t*)G(m + MOBY_STATE) < 0 || cls != kill.cls[i]
+                || (gaddr)word_at(m + MOBY_PVARS) != kill.pvars[i]) {
+                kill.cls[i] = -1; /* dead, or its place reused: never again */
+                continue;
+            }
+            if (hit_waiting(ring, m)) {
+                continue;
+            }
+            hit_moby(m, direct);
+            ++done;
+            ++kill.rehit;
+        }
+        if (kill.follow_next >= kill.tracked) {
+            kill.follow_next = -1;
+            kill.follow_wait = FOLLOW_EVERY;
+            if (--kill.follow_ups <= 0) {
+                log_survivors(overlay);
+            }
+        }
+        return;
+    }
     if (kill.next < first || kill.next >= end) {
         kill.next = first;
     }
-    int done = 0;
     for (; kill.next < end && done < KILLS_PER_TICK; kill.next += MOBY_SIZE) {
         const gaddr m = kill.next;
         const int8_t st = (int8_t)*(uint8_t*)G(m + MOBY_STATE);
@@ -451,8 +594,7 @@ static void kill_step(int overlay) {
             kill.next = end;
             break;
         }
-        if (st < 0 || m == hero || (gaddr)word_at(m + MOBY_PVARS) == 0
-            || *(uint8_t*)G(m + MOBY_DAMAGE_SLOT) != 0xFFu) {
+        if (st < 0 || m == hero || (gaddr)word_at(m + MOBY_PVARS) == 0 || hit_waiting(ring, m)) {
             continue; /* dead or free, Ratchet, nothing to hit, or a hit already waiting */
         }
         /* His bots (class 9867) take his hits (the first Battledome check downed them), and so would
@@ -471,10 +613,8 @@ static void kill_step(int overlay) {
             fprintf(stderr, "[info] rac4 test menu: kill all hits moby 0x%08x class %d at %.1f units from Ratchet\n", (unsigned)m, (int)cls,
                     (double)sqrtf(dx * dx + dy * dy + dz * dz));
         }
-        const uint64_t ints[8] = {m, kill.in, 0, 0, 0, 0, 0, 0};
-        const float floats[8] = {0};
-        float result = 0.0f;
-        (void)openrac_guest_call_regs(direct, ints, floats, &result, 0);
+        hit_moby(m, direct);
+        track(m, cls);
         ++done;
         ++kill.hit;
     }
@@ -483,7 +623,11 @@ static void kill_step(int overlay) {
                 kill.hit, overlay, (unsigned)hero, (unsigned)direct);
         kill.hit = 0;
         kill.next = 0;
-        --kill.passes;
+        if (--kill.passes <= 0) {
+            kill.follow_ups = FOLLOW_UPS;
+            kill.follow_wait = FOLLOW_EVERY;
+            kill.follow_next = -1;
+        }
     }
 }
 
