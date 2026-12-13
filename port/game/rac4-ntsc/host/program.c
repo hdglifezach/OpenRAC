@@ -88,6 +88,7 @@ static int loading_flight(void) {
 #define STYGIA_BLOCK 0x3540u
 #define MARAXUS_BLOCK 0x32C0u
 #define GHOST_STATION_BLOCK 0x3400u
+#define CONTROL_BLOCK 0x3500u /* DreadZone Control (level 15): place 0x22CDE0, as Sarathos (RAM dump f4000: hero moby 0x1CFE1C0) */
 
 static int hero(float position[3], float rotation[3], int32_t* state) {
     int32_t level;
@@ -113,6 +114,8 @@ static int hero(float position[3], float rotation[3], int32_t* state) {
         lower = MARAXUS_BLOCK;
     } else if (level == 14) {
         lower = GHOST_STATION_BLOCK;
+    } else if (level == 15) {
+        lower = CONTROL_BLOCK;
     } else if (level != 1) {
         return 0;
     }
