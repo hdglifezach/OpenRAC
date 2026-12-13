@@ -211,8 +211,10 @@ static int start(int i, int c) {
             continue;
         }
         /* Level entry starts record 0 whatever the records say; the held index word (hold_index) picks
-         * the challenge, and the records list it. */
-        block[r * RECORD + 8] = r == wanted ? 3 : 1;
+         * the challenge. The other records keep the save's status (bit 0 "exists" added): setting them
+         * to 1 undid the completed campaign of a finished save, which locks the planet's dread
+         * challenges, so a dread pick stopped at the CHALLENGES menu (launcher sweep, 2026-12-12). */
+        block[r * RECORD + 8] = r == wanted ? 3 : (uint8_t)(pending.before[r] | 1);
     }
     block[wanted * RECORD + 9] = 0; /* attempts */
     block[0x300] |= 3;              /* the planet exists and is available */
@@ -938,19 +940,23 @@ static void tick(int god, int ammo) {
         }
         uint8_t* block = block_of(pending.level);
         /* The picked record's bit 2 (active); the station's tournament records are in its block too. */
-        const int running = overlay == pending.level && (block[pending.record * RECORD + 8] & 4) != 0;
+        /* Running: the level's index word is the pick's and its record active (bit 2). The index word
+         * too: a finished save's records can be active already (the Control Level's ran "at once"). */
+        int32_t index_now;
+        memcpy(&index_now, G(openrac_relocate_level_data(1, INDEX_WORD_L1)), 4);
+        const int running = overlay == pending.level && index_now == pending.record
+                            && (block[pending.record * RECORD + 8] & 4) != 0;
         if (overlay == pending.level && pending.in_level == 600) {
             /* The verdict the launchers' sweep reads: did the pick start, or does the level wait at a
              * menu (index word not the pick's, or its record not active)? */
-            int32_t index;
-            memcpy(&index, G(openrac_relocate_level_data(1, INDEX_WORD_L1)), 4);
             fprintf(stderr, "[info] rac4 test menu: check level %d: index word %d (wanted %d), record status 0x%02x -> %s\n",
-                    pending.level, (int)index, pending.record, block[pending.record * RECORD + 8],
-                    (index == pending.record && running) ? "STARTED" : "NOT STARTED");
+                    pending.level, (int)index_now, pending.record, block[pending.record * RECORD + 8],
+                    running ? "STARTED" : "NOT STARTED");
         }
         /* Some challenges (Kronos's Introducing Shellshock) wait at a briefing for Cross before their
-         * record turns active: after 2400 ticks on the level the others are listed anyway. */
-        if (running || pending.in_level > 2400 || pending.ticks > 20000) {
+         * record turns active: after 2400 ticks on the level the others are listed anyway. Kept until
+         * the verdict (600 ticks in). */
+        if ((running && pending.in_level > 600) || pending.in_level > 2400 || pending.ticks > 20000) {
             for (int r = 0; r < pending.records && r < MAX_CHALLENGES; r++) {
                 if (r == pending.record || r == pending.hidden) {
                     continue;
