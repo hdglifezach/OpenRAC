@@ -542,7 +542,10 @@ static void kill_step(int overlay) {
     }
     uint8_t* in = (uint8_t*)G(kill.in);
     memset(in, 0, 0x40);
-    const float lethal = 100000.0f;
+    /* Above any shield: a moby's TargetVars (func_L00_005EAC30) can hold a damage floor at +0x8C that a
+     * hit must exceed unless the shield is down (func_L00_005F6DC0 drops it otherwise); Catacrom's shielded
+     * turret base (class 10018) holds 100000.0 there until an EMP, so the old 100000 hit did nothing. */
+    const float lethal = 1.0e9f;
     const uint32_t damager = hero, flags = 0x801u;
     memcpy(in + 0x10, &damager, 4);
     memcpy(in + 0x14, &flags, 4);
