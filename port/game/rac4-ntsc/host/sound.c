@@ -15,6 +15,7 @@
 #define RAC4_SND_UNLOAD_BANK 0x6u      /* snd_UnloadBank(handle) */
 #define RAC4_SND_RESOLVE_BANKS 0x8u    /* no payload, after a bank change */
 #define RAC4_SND_SET_PLAYBACK_MODE 0xBu
+#define RAC4_SND_AUTO_REVERB 0x10u     /* snd_AutoReverb(core, depth, delta, channels) (func_00159670) */
 #define RAC4_SND_STOP_SOUND 0x15u      /* snd_StopSound(handle) */
 #define RAC4_SND_PAUSE_GROUPS 0x16u    /* snd_PauseAllSoundsInGroup(mask) (func_00158868) */
 #define RAC4_SND_CONTINUE_GROUPS 0x17u /* snd_ContinueAllSoundsInGroup(mask) (func_00158898) */
@@ -28,6 +29,7 @@
 #define RAC4_SND_CUSTOM_USER_CMD 0x4Cu
 #define RAC4_SND_SET_GROUP_VOICE_RANGE 0x4Eu
 #define RAC4_SND_EFFECT_SETTINGS 0x60u
+#define RAC4_SND_STOP_GROUPS 0x61u     /* snd_StopAllSoundsInGroup(mask) (func_001588C8) */
 #define RAC4_SND_VOICE_MODE 0x64u
 
 #define RAC4_ASTRM_HANDLER_ID 0xBFE87362u
@@ -306,6 +308,22 @@ static int rac4_dispatch_command(unsigned int command, int bytes, gaddr data, in
             } else {
                 openrac_lib_snd_ContinueAllSoundsInGroup((int)rac4_word(host_data, 0));
             }
+            *reply_out = 0;
+            return 1;
+        case RAC4_SND_AUTO_REVERB:
+            /* Core, depth, delta, channels: glides reverb depth over delta ticks. */
+            if (bytes < 16) {
+                return 0;
+            }
+            openrac_lib_snd_AutoReverb((int)rac4_word(host_data, 0), (int)rac4_word(host_data, 1),
+                                       (int)rac4_word(host_data, 2), (int)rac4_word(host_data, 3));
+            *reply_out = 0;
+            return 1;
+        case RAC4_SND_STOP_GROUPS:
+            if (bytes < 4) {
+                return 0;
+            }
+            openrac_lib_snd_StopAllSoundsInGroup((int)rac4_word(host_data, 0));
             *reply_out = 0;
             return 1;
         case RAC4_SND_UNLOAD_BANK:

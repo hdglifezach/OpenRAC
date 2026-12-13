@@ -1006,6 +1006,22 @@ void openrac_sound_continue_groups(uint32_t mask) {
     player().continue_groups(mask);
 }
 
+void openrac_sound_stop_groups(uint32_t mask) {
+    std::lock_guard lock(g_lock);
+    player().stop_groups(mask);
+    std::erase_if(g_streams, [&](const std::unique_ptr<Stream>& s) {
+        if ((mask >> (s->group & 31) & 1) == 0 || (g_music_held && s->group == 1)) {
+            return false;
+        }
+
+        for (const std::uint32_t handle : s->handles) {
+            forget_ended(handle);
+        }
+
+        return true;
+    });
+}
+
 uint32_t openrac_sound_command(uint32_t command, const void* data, uint32_t size) {
     const auto* d = static_cast<const std::uint8_t*>(data);
 

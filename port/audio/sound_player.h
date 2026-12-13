@@ -150,6 +150,8 @@ public:
     void pause_groups(std::uint32_t mask);
     // Continues the paused sounds of the groups in `mask`, at the volume and pitch they have now.
     void continue_groups(std::uint32_t mask);
+    // Stops the sounds of the groups in `mask` (bit g = group g) at once.
+    void stop_groups(std::uint32_t mask);
 
     // Renders interleaved stereo at 48 kHz (float, 1 = full scale, unlimited), running the
     // scripts every 200 frames.
@@ -232,7 +234,9 @@ private:
     // Releases every voice of the sound.
     void key_off_voices(Script& s);
     // Releases and mutes every voice of the sound.
+    // Releases, cuts, or stops (disabling voice slots) every voice of the sound.
     void kill_voices(Script& s);
+    void clear_voices(Script& s);
     // Keys `tone` onto a voice for the sound. A noise or reverb-only tone, or one with no voice
     // free for its priority, plays nothing and is counted in unsupported().
     void start_tone(Script& s, const assets::Tone& tone);

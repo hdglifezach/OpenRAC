@@ -274,6 +274,22 @@ void pausing_keeps_envelopes() {
     CHECK(!p.playing(sound) && active_voices(p) == 0);
 }
 
+void stopping_groups() {
+    SoundPlayer p;
+    const auto bank =
+        p.load_bank(make_bank({{127, 3, 0, 0, {{kTone}}}, {127, 2, 0, 0, {{kTone}}}}));
+    const SoundHandle g3 = p.play(bank, 0);
+    const SoundHandle g2 = p.play(bank, 1);
+    CHECK(p.playing(g3) && p.playing(g2) && p.sounds_playing() == 2 && active_voices(p) == 2);
+
+    p.stop_groups(1u << 3);
+    CHECK(!p.playing(g3) && p.playing(g2) && p.sounds_playing() == 1 && active_voices(p) == 1);
+
+    p.pause_groups(1u << 2);
+    p.stop_groups(1u << 2);
+    CHECK(!p.playing(g2) && p.sounds_playing() == 0 && active_voices(p) == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -284,5 +300,6 @@ int main() {
     instance_limits();
     pausing_and_groups();
     pausing_keeps_envelopes();
+    stopping_groups();
     return openrac::test::result();
 }

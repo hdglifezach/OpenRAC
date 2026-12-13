@@ -219,6 +219,7 @@ void openrac_lib_snd_StopAllSounds(void);
 void openrac_lib_snd_StopSound(int);
 void openrac_lib_snd_PauseAllSoundsInGroup(int);
 void openrac_lib_snd_ContinueAllSoundsInGroup(int);
+void openrac_lib_snd_StopAllSoundsInGroup(int);
 void openrac_lib_snd_SoundIsStillPlaying_CB(int, int, int);
 void openrac_lib_snd_reset_state_and_flush_commands(void);
 int openrac_lib_snd_InitVAGStreamingEx(int, int, int, int);

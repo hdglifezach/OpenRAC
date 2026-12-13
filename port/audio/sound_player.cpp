@@ -321,11 +321,7 @@ void SoundPlayer::unload_bank(BankHandle bank) {
         if (it->second->bank_handle == bank) {
             // Silence the voices those sounds hold now, because their sample data is freed with the
             // bank.
-            for (const std::size_t v : voices_of(*it->second)) {
-                m_mixer.voice(v).stop();
-                m_slots[v].owner = 0;
-            }
-
+            clear_voices(*it->second);
             it = m_scripts.erase(it);
         } else {
             ++it;
@@ -472,11 +468,7 @@ void SoundPlayer::stop(SoundHandle sound) {
 void SoundPlayer::stop_all() {
     // Cut every sound at once: the voices stop at once and are free for the next sound.
     for (auto& [h, s] : m_scripts) {
-        // Each voice of the sound is stopped and its owner cleared.
-        for (const std::size_t v : voices_of(*s)) {
-            m_mixer.voice(v).stop();
-            m_slots[v].owner = 0;
-        }
+        clear_voices(*s);
     }
 
     m_scripts.clear();
@@ -569,6 +561,19 @@ void SoundPlayer::continue_groups(std::uint32_t mask) {
         }
 
         apply_pitch(*s);
+    }
+}
+
+void SoundPlayer::stop_groups(std::uint32_t mask) {
+    // Stopping cuts every sound of the groups in the mask at once.
+    for (auto it = m_scripts.begin(); it != m_scripts.end();) {
+        if ((mask >> (it->second->group & 31) & 1) == 0) {
+            ++it;
+            continue;
+        }
+
+        clear_voices(*it->second);
+        it = m_scripts.erase(it);
     }
 }
 
@@ -1303,6 +1308,14 @@ void SoundPlayer::kill_voices(Script& s) {
     for (const std::size_t v : voices_of(s)) {
         m_mixer.voice(v).key_off();
         m_mixer.voice(v).set_gain({0.0f, 0.0f});
+    }
+}
+
+void SoundPlayer::clear_voices(Script& s) {
+    // Stop every voice of the sound immediately and release its slot owner.
+    for (const std::size_t v : voices_of(s)) {
+        m_mixer.voice(v).stop();
+        m_slots[v].owner = 0;
     }
 }
 

@@ -495,6 +495,27 @@ int main() {
         render_energy_ms(kToneMs);
         CHECK(render_energy_ms(kTailMs) > 0);
 
+        send_reverb(kStudioC, 0);
+        openrac_sound_auto_reverb(2, kFullDepth, 1);
+        CHECK(openrac_sound_play(reverb_bank, 0, 0x400, -1, 0, 0) != 0);
+        render_energy_ms(kToneMs);
+        CHECK(render_energy_ms(kTailMs) > 0);
+
+        openrac_stream_read_at_once(1);
+        const std::uint32_t g0_sound = openrac_sound_play(reverb_bank, 0, 0x400, -1, 0, 0);
+        const std::uint32_t g3_stream = openrac_stream_play(4, 0x400, 3, 0, 0x20);
+        const std::uint32_t g2_stream = openrac_stream_play(4, 0x400, 2, 0, 0x20);
+        const std::uint32_t g1_stream = openrac_stream_play(4, 0x400, 1, 0, 0x20);
+        CHECK(g0_sound != 0 && g3_stream != 0 && g2_stream != 0 && g1_stream != 0);
+        openrac_music_hold(1);
+        openrac_sound_stop_groups((1u << 0) | (1u << 3) | (1u << 1));
+        CHECK(!openrac_sound_playing(g0_sound));
+        CHECK(!openrac_stream_live(g3_stream));
+        CHECK(openrac_stream_live(g2_stream));
+        CHECK(openrac_stream_live(g1_stream));
+        openrac_music_hold(0);
+        openrac_stream_stop(0);
+
         send_reverb(0, 0);
         openrac_sound_unload_bank(reverb_bank);
     }

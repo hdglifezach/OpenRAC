@@ -101,6 +101,10 @@ void openrac_lib_snd_ContinueAllSoundsInGroup(int group) {
     openrac_sound_continue_groups((uint32_t)group);
 } /* snd_ContinueAllSoundsInGroup */
 
+void openrac_lib_snd_StopAllSoundsInGroup(int group) {
+    openrac_sound_stop_groups((uint32_t)group);
+} /* snd_StopAllSoundsInGroup */
+
 /* snd_SoundIsStillPlaying_CB(handle, callback, argument): callback(handle) while it plays,
  * callback(0) once it has ended (a stream when stopped). */
 void openrac_lib_snd_SoundIsStillPlaying_CB(int a, int b, int c) {
