@@ -900,9 +900,20 @@ class RetailCode:
                             todo.append((i + 2, n + 1))
                 continue
             if ins.is_branch:
+                if ins.op in ("beq",) and ins.rs == ins.rt:
+                    # b: never falls through, but its delay slot runs first (rac4's
+                    # func_L01_00439458: `bnez ..., 0x439D4C; lui $a2, 0x44` meets the fall-through's
+                    # lui at 0x439D4C, and `b 0x439DB4; addiu $a2, $a2, -0x5088` completes both).
+                    if i + 1 < len(insns):
+                        s = formed(insns[i + 1])
+                        if s is not None:
+                            return s
+                        if reg in writes[i + 1]:
+                            continue
+                    todo.append(((ins.target - start) // 4, n + 1))
+                    continue
                 todo.append(((ins.target - start) // 4, n + 1))
-                if ins.op not in ("beq",) or ins.rs != ins.rt:
-                    todo.append((i + 1, n + 1))
+                todo.append((i + 1, n + 1))
                 continue
             todo.append((i + 1, n + 1))
         return None
