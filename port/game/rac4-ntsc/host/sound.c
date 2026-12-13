@@ -23,7 +23,9 @@
 #define RAC4_SND_STREAM_START 0x2Cu    /* snd_PlayVAGStreamByLoc, 8 words */
 #define RAC4_SND_STREAM_PAUSE 0x2Du    /* snd_PauseSound(handle) */
 #define RAC4_SND_STREAM_CONTINUE 0x2Eu /* snd_ContinueSound(handle) */
+#define RAC4_SND_STREAM_IN_USE 0x30u   /* stream active/queued query (func_00159338, 989snd 0x11c30) */
 #define RAC4_SND_STREAM_REMAINING 0x32u /* snd_GetVAGStreamTimeRemaining_CB(handle) (func_00159368) */
+#define RAC4_SND_FREE_SPU_MEM 0x4Au    /* total free SPU2 SRAM bytes query (func_001596D8, 989snd 0x103cc) */
 #define RAC4_SND_STREAM_BUFFERED 0x4Fu /* snd_IsVAGStreamBuffered_CB(handle) */
 #define RAC4_SND_PREALLOC_REVERB 0x51u /* snd_PreAllocReverbWorkArea (func_00159638) */
 #define RAC4_SND_CUSTOM_USER_CMD 0x4Cu
@@ -44,6 +46,7 @@
  * manager (func_00439B28) send subcommand 0xC; the bank's handle answers it, and the callback
  * (func_004396F0) points the weapon's sounds at its stream slot and the handle into 0x001D2290. */
 static uint32_t rac4_word(const void *data, int i);
+int func_00158400(int bank_arg);
 
 #define RAC4_ASTRM_DIRECTORY 0x0020BA10u
 #define RAC4_ASTRM_DIRECTORY_BYTES 0x248u
@@ -177,11 +180,8 @@ static int rac4_handle_astrm(int bytes, const void *host_data, int is_sync, uint
         case 0xCu: /* a weapon's bank into a stream slot (func_00439B28): class, slot; the handle answers */
             *reply_out = rac4_astrm_weapon_bank(words[2] & 0xFFFFu);
             return 1;
-        case 8u:   /* sync-waited transfer (func_004F2530): must answer callback to avoid *result == -1 hang */
-            rac4_warn_once_key(0x4C10000u | (subcmd & 0xFFFFu),
-                               "[warning] RAC4 Astrm subcommand %#x is stubbed without IOP; answering 0\n",
-                               subcmd);
-            *reply_out = 0;
+        case 8u:   /* sync-waited EE bank load at fixed SPU address (func_004F2530 -> astrm 0x40 -> 989snd 0x96b4) */
+            *reply_out = (uint32_t)func_00158400((int)words[2]);
             return 1;
         default:
             rac4_warn_once_key(0x4C20000u | (subcmd & 0xFFFFu),
@@ -254,6 +254,13 @@ static int rac4_dispatch_command(unsigned int command, int bytes, gaddr data, in
             }
             *reply_out = (uint32_t)openrac_stream_buffered(rac4_word(host_data, 0));
             return 1;
+        case RAC4_SND_STREAM_IN_USE:
+            /* Active/queued state of stream handle (func_00159338 -> callback func_00489E68). */
+            if (bytes < 4) {
+                return 0;
+            }
+            *reply_out = (uint32_t)openrac_stream_live(rac4_word(host_data, 0));
+            return 1;
         case RAC4_SND_STREAM_REMAINING:
             /* The milliseconds left in a stream (func_004894D8): its callback func_00489E80 stores them and,
              * for a flagged line, moves the state at 0x00206948 from 1 to 2 with that time. */
@@ -262,6 +269,7 @@ static int rac4_dispatch_command(unsigned int command, int bytes, gaddr data, in
             }
             *reply_out = (uint32_t)openrac_stream_remaining_ms(rac4_word(host_data, 0));
             return 1;
+        case RAC4_SND_FREE_SPU_MEM:    /* func_001596D8 (void): retail sums free SPU2 SRAM blocks; host RAM needs no limit */
         case RAC4_SND_PREALLOC_REVERB: /* two words, at a level's sound setup: the host reverb needs no IOP memory */
             *reply_out = 0;
             return 1;
