@@ -372,7 +372,58 @@ static struct {
     int tracked;      /* the mobys hit, with their class and pvars (to see one die and its place reused) */
     gaddr moby[TRACKED], pvars[TRACKED];
     int16_t cls[TRACKED];
+    uint8_t hits[TRACKED];      /* the hits it got from kill all */
 } kill;
+
+/* Mobys that do not take hits in their state: hit at least twice and still holding a slot at a follow-up
+ * (a moby that takes a hit empties its slot, dead or not). An Alien Soil swarmer (class 9215) in state 3
+ * stays in that state while its slot is not 0xFF, so every hit there stalled it on the spot (box run
+ * v_sar2: seven swarmers in state 3 around Ratchet at f15000, slots 26-32, no ring entry naming them).
+ * Its slot is emptied and it is not hit again until its state changes or REFUSED_TICKS pass (a moby
+ * that only sleeps off screen gets its turn again later). */
+#define REFUSED 64
+#define REFUSED_TICKS 600
+static struct {
+    gaddr moby[REFUSED];
+    int8_t state[REFUSED];
+    long until[REFUSED];
+    int count, logged;
+    long now;
+} refused;
+
+static int refusing(gaddr m) {
+    const int8_t st = (int8_t)*(uint8_t*)G(m + MOBY_STATE);
+    for (int i = 0; i < refused.count; i++) {
+        if (refused.moby[i] != m) {
+            continue;
+        }
+        if (refused.state[i] == st && refused.now < refused.until[i]) {
+            return 1;
+        }
+        refused.moby[i] = refused.moby[--refused.count];
+        refused.state[i] = refused.state[refused.count];
+        refused.until[i] = refused.until[refused.count];
+        return 0;
+    }
+    return 0;
+}
+
+static void refuse(gaddr m) {
+    *(uint8_t*)G(m + MOBY_DAMAGE_SLOT) = 0xFFu;
+    if (refused.count < REFUSED) {
+        refused.moby[refused.count] = m;
+        refused.state[refused.count] = (int8_t)*(uint8_t*)G(m + MOBY_STATE);
+        refused.until[refused.count] = refused.now + REFUSED_TICKS;
+        ++refused.count;
+    }
+    if (refused.logged < 8) {
+        ++refused.logged;
+        int16_t cls;
+        memcpy(&cls, G(m + MOBY_CLASS), 2);
+        fprintf(stderr, "[info] rac4 test menu: kill all: moby 0x%08x class %d state %d does not take its hit; slot emptied, spared in that state\n",
+                (unsigned)m, (int)cls, (int)*(int8_t*)G(m + MOBY_STATE));
+    }
+}
 
 static void kill_all(void) {
     kill.passes = 2; /* a second pass catches what the first one's deaths spawned */
@@ -467,6 +518,7 @@ static void track(gaddr m, int16_t cls) {
         kill.moby[kill.tracked] = m;
         kill.pvars[kill.tracked] = (gaddr)word_at(m + MOBY_PVARS);
         kill.cls[kill.tracked] = cls;
+        kill.hits[kill.tracked] = 1;
         ++kill.tracked;
     }
 }
@@ -517,6 +569,12 @@ static void log_survivors(int overlay) {
 }
 
 static void kill_step(int overlay) {
+    ++refused.now;
+    static int refused_level = -1;
+    if (refused_level != overlay) {
+        refused_level = overlay;
+        refused.count = 0;
+    }
     if ((kill.passes <= 0 && kill.follow_ups <= 0) || overlay < 1 || overlay > 75) {
         return;
     }
@@ -574,8 +632,18 @@ static void kill_step(int overlay) {
                 kill.cls[i] = -1; /* dead, or its place reused: never again */
                 continue;
             }
+            if (refusing(m)) {
+                continue;
+            }
+            if (*(uint8_t*)G(m + MOBY_DAMAGE_SLOT) != 0xFFu && kill.hits[i] >= 2) {
+                refuse(m); /* hit again a second ago and still holding the slot: it does not take hits */
+                continue;
+            }
             if (hit_waiting(ring, m)) {
                 continue;
+            }
+            if (kill.hits[i] < 255) {
+                ++kill.hits[i];
             }
             hit_moby(m, direct);
             ++done;
@@ -600,8 +668,8 @@ static void kill_step(int overlay) {
             kill.next = end;
             break;
         }
-        if (st < 0 || m == hero || (gaddr)word_at(m + MOBY_PVARS) == 0 || hit_waiting(ring, m)) {
-            continue; /* dead or free, Ratchet, nothing to hit, or a hit already waiting */
+        if (st < 0 || m == hero || (gaddr)word_at(m + MOBY_PVARS) == 0 || hit_waiting(ring, m) || refusing(m)) {
+            continue; /* dead or free, Ratchet, nothing to hit, a hit already waiting, or not taking hits */
         }
         /* His bots (class 9867) take his hits (the first Battledome check downed them), and so would
          * whatever he stands in or holds (a vehicle he rides: within a unit of him). */
