@@ -99,7 +99,8 @@ FORMAT = 4
 # ties.tie_mesh): the dropship's hull, see-through before.
 # Going Commando 21: the flight's flagged ship parts follow the selected paint, including occupied
 # texture slots. 22: his other looks in the flights too, so he wears his armour there.
-GAME_FORMATS = {"rac2": 22, "rac3": 18}
+# Deadlocked 5: per-vertex terrain and tie shadow scales, including moving ties.
+GAME_FORMATS = {"rac2": 22, "rac3": 18, "rac4": 5}
 
 
 def levels_format(game: str) -> int:

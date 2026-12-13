@@ -69,6 +69,17 @@ class Vertex(unittest.TestCase):
         self.assertEqual(L.light_records(recs, -1, bank, table(), shadow_scale=True),
                          [(40, 80, 120, 128), (60, 120, 180, 128)])
 
+    def test_legacy_tie_records_have_no_header(self):
+        import gc_tie_colours as G
+        cls = bytearray(0x60)
+        struct.pack_into("<IH", cls, 0x34, 0x50, 2)
+        struct.pack_into("<f", cls, 0x40, 2.5)
+        struct.pack_into("<3hH", cls, 0x50, -1, 23, 321, 0x4000)
+        self.assertEqual(G.slot_positions(cls)[:3], [-1, 23, 321])
+        self.assertEqual(G.class_scale(cls), 2.5)
+        self.assertEqual(G.slot_normal_codes(cls), [0x4000, 0])
+        self.assertIsNone(G.slot_scales(cls))
+
     def test_deadlocked_tie_header_and_shadow_scale(self):
         import gc_tie_colours as G
         # Build a synthetic Deadlocked tie class blob with the 16-byte 0xDEAD header at +0x34.
@@ -76,11 +87,13 @@ class Vertex(unittest.TestCase):
         struct.pack_into("<I", cls, 0x34, 0x50)
         struct.pack_into("<H", cls, 0x38, 2)
         struct.pack_into("<4I", cls, 0x50, 0x3F800000, 1, 0xDEAD, 0xDEAD)
-        # Two 8-byte slot records at 0x60: pos(3*s16? bytes 0..4), byte 5 = scale, u16 +6 = normal code.
-        struct.pack_into("<5BBH", cls, 0x60, 0, 0, 0, 0, 0, 64, 0x4000)
+        # Two 8-byte slot records at 0x60: signed XYZ bytes, byte 5 = scale, u16 +6 = normal code.
+        struct.pack_into("<3b2BBH", cls, 0x60, -2, 1, 3, 0, 0, 64, 0x4000)
         struct.pack_into("<5BBH", cls, 0x68, 0, 0, 0, 0, 0, 96, 0x4000)
         self.assertEqual(G.slot_normal_codes(bytes(cls)), [0x4000, 0x4000])
         self.assertEqual(G.slot_scales(bytes(cls)), [64, 96])
+        self.assertEqual(G.slot_positions(cls), [-512, 256, 768, 0, 0, 0])
+        self.assertEqual(G.class_scale(cls), 1.0)
         zero_set = [[0.0, 0.0, 0.0, 0.0], [0.0, 0.0, -1.0, 0.0], [0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]
         identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
         lit = G.light_slots([(80, 160, 240, 128), (80, 160, 240, 128)], bytes(cls), identity, zero_set)
@@ -88,6 +101,7 @@ class Vertex(unittest.TestCase):
         # With header flag bit 0 cleared, scales are not applied.
         struct.pack_into("<I", cls, 0x54, 0)
         self.assertIsNone(G.slot_scales(bytes(cls)))
+        self.assertEqual(G.slot_positions(cls)[:3], [-512, 256, 768])
         lit_off = G.light_slots([(80, 160, 240, 128), (80, 160, 240, 128)], bytes(cls), identity, zero_set)
         self.assertEqual(lit_off, [(80, 160, 240, 128), (80, 160, 240, 128)])
 
