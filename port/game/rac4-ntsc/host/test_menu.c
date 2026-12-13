@@ -64,9 +64,12 @@ typedef struct place {
 #define D "dread"
 
 static const place places[] = {
-    /* Grist for the Mill / The Big Sleep: their index words are not known (7 black-screens, 2 and 3 leave
-     * the hub as it is): picked at the ship's CHALLENGES page. */
-    {"Battledome (DreadZone Station)", 1, 0, -1, "pick at the ship: CHALLENGES", {0}, {0}, {0}},
+    /* The Battledome's dread challenges: index words 10 and 11, their names' places in the name table
+     * (+6, as the tournaments'; 2, 3 and 7 were tried before: list positions, not indices). Held through
+     * the hub's entry from the owner's save, 10 starts the ROUND /10 arena and 11 the green-lit one whose
+     * health drains (box runs gi10/gi11, 2026-12-12). */
+    {"Battledome (DreadZone Station)", 1, 2, -1, "needs the save (OPENRAC_TEST_MENU_SLOT)",
+     {"Grist for the Mill", "The Big Sleep"}, {D, D}, {10, 11}},
     {"Catacrom Four", 2, 7, -1, NULL,
      {"Valley of Heroes", "On the Prowl", "All Aboard the Landstalker", "Rise Up", "Hoverbike Madness",
       "Destruction Derby", "Monuments of Death"},
