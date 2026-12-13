@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -270,6 +271,47 @@ void set_window_icon(platform::Window& window) {
     stbi_image_free(rgba);
 }
 
+// Set once the window was asked to close, so the quit that follows can say where it came from.
+static std::atomic_bool g_close_requested = false;
+
+// Called by SDL as each event is queued: writes down why the game ends and when its window loses or
+// gets back the keyboard, which the frame loop's quit (read_window_events) does not. A play-test
+// game that closed with no error line (Node Overload, 2026-12-13) could not be told apart from a
+// silent fault: the window's close, a console's Ctrl+C or Windows ending the session all look alike.
+static bool SDLCALL log_window_end(void*, SDL_Event* event) {
+    switch (event->type) {
+    case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+        g_close_requested = true;
+        log::info(
+            "window: asked to close (its close button, Alt+F4 or another program's close message)"
+        );
+        break;
+    case SDL_EVENT_QUIT:
+        log::info(
+            "quit: {}",
+            g_close_requested ? "the window was closed"
+                              : "not from the window (the game's own Exit or restart, a console's "
+                                "Ctrl+C or close, or Windows ending the session)"
+        );
+        break;
+    case SDL_EVENT_WINDOW_FOCUS_LOST:
+        log::info("window: lost the keyboard focus");
+        break;
+    case SDL_EVENT_WINDOW_FOCUS_GAINED:
+        log::info("window: has the keyboard focus");
+        break;
+    case SDL_EVENT_WINDOW_MINIMIZED:
+        log::info("window: minimized");
+        break;
+    case SDL_EVENT_WINDOW_RESTORED:
+        log::info("window: restored");
+        break;
+    default:
+        break;
+    }
+    return true;
+}
+
 #if defined(__linux__) || defined(__FreeBSD__)
 static bool write_file_if_changed(const std::filesystem::path& path, const void* data, std::size_t size) {
     std::error_code ec;
@@ -517,6 +559,7 @@ bool open(
         (flags & SDL_WINDOW_MINIMIZED) ? "yes" : "no",
         occlusion
     );
+    SDL_AddEventWatch(log_window_end, nullptr);
     g->display_mode = chosen.display_mode;
     g->monitor = chosen.monitor;
     g->aspect = chosen.aspect;
