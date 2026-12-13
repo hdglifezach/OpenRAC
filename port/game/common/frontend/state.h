@@ -25,6 +25,7 @@
 #include <utility>
 #include <vector>
 
+#include "assets/geometry/moby_animation.h"
 #include "common/stats.h"
 #include "enhanced/fsr3/fsr3.h"
 #include "enhanced/game/scripted_moby_colour.h"
@@ -422,8 +423,19 @@ struct State {
     // The last world drawn outside a menu was seen with a gameplay camera (Kept::gameplay_camera):
     // the world under the pause menu then keeps the player's Field of View.
     bool paused_from_play = false;
-    // Mobys drawn this frame with a camera of their own (mobys_drawn): address, that camera.
-    std::vector<std::pair<std::uint32_t, host::GameState>> moby_cameras;
+    // Mobys drawn this frame with a camera of their own (mobys_drawn): address, that camera,
+    // and the live 256-byte record / parts / joint pose captured at draw time so stack-copied
+    // multi-moby renders (e.g. Deadlocked's TV/Jumbotron cutscene pass func_L00_005ADE50) survive
+    // stack reuse before tick-end pose_mobys().
+    struct MobyCamera {
+        std::uint32_t address = 0;
+        host::GameState camera;
+        std::vector<host::LiveMoby> parts;
+        std::array<std::uint8_t, 0x100> record{};
+        bool has_record = false;
+        std::vector<assets::rac1::JointMatrix> palette;
+    };
+    std::vector<MobyCamera> moby_cameras;
     // Split screen: the game's state when each view's world was drawn since the last capture
     // (recorder::view_camera), for MobyProc's test from each view's camera (pose_mobys).
     std::array<std::optional<host::GameState>, renderer::kFrameViews> view_states{};

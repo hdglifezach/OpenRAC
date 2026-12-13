@@ -202,6 +202,19 @@ public:
         }
     }
 
+    // Adds a moby whose 256-byte record has already been captured into `record` (for example,
+    // temporary stack copies in GUEST_PORT that live outside EE RAM and are overwritten after the
+    // draw call returns). Profiles that read moby fields from `record` override this; others fall
+    // back to reading from `ram` at `moby`.
+    virtual void add_moby_record(
+        std::span<const std::uint8_t> ram,
+        std::uint32_t moby,
+        std::span<const std::uint8_t, 0x100> /*record*/,
+        std::vector<LiveMoby>& mobys
+    ) const {
+        add_moby(ram, moby, mobys);
+    }
+
     // The vertex alpha's distance fade the game's moby renderer gives the moby whose record starts
     // at `moby`, seen from `state`'s camera, in the GS's units (0x80 none, 0 at its draw distance);
     // none when it leaves the moby undrawn by its distance.

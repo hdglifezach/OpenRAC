@@ -624,8 +624,32 @@ void mobys_drawn(std::span<const std::uint8_t> ram, std::uint32_t first, int cou
     }
     const int level = openrac_game_loaded_overlay();
     const host::GameState camera = g->render.profile->read_state(ram, level);
+    const auto ram_size = static_cast<std::uint32_t>(ram.size());
     for (int i = 0; i < count; ++i) {
-        g->moby_cameras.emplace_back(first + static_cast<std::uint32_t>(i) * 0x100u, camera);
+        const std::uint32_t address = first + static_cast<std::uint32_t>(i) * 0x100u;
+        State::MobyCamera entry;
+        entry.address = address;
+        entry.camera = camera;
+        // Stack-allocated temporary moby arrays (e.g. Deadlocked's multi-moby cutscene Jumbotron
+        // render-to-texture pass) live on the game stack in GUEST_PORT (0xE0000000) rather than
+        // EE RAM and are popped before capture runs at frame end.
+        const std::uint8_t* record_src = nullptr;
+        if (address >= GUEST_PORT && address - GUEST_PORT + entry.record.size() <= GUEST_PORT_SIZE
+            && openrac_guest_base != nullptr) {
+            record_src = openrac_guest_base + address;
+        } else {
+            const std::uint32_t offset = openrac_guest_ram_address_for_size(address, ram_size);
+            if (offset + entry.record.size() <= ram.size()) {
+                record_src = ram.data() + offset;
+            }
+        }
+        if (record_src != nullptr) {
+            std::memcpy(entry.record.data(), record_src, entry.record.size());
+            entry.has_record = true;
+            g->render.profile->add_moby_record(ram, address, entry.record, entry.parts);
+            entry.palette = scene::moby_palette(ram, address);
+        }
+        g->moby_cameras.push_back(std::move(entry));
     }
 }
 

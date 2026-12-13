@@ -98,12 +98,26 @@ renderer::Vec3 vec3(std::span<const std::uint8_t> ram, std::uint32_t address) {
     return {at<float>(ram, address), at<float>(ram, address + 4), at<float>(ram, address + 8)};
 }
 
-std::array<float, 4> moby_sphere(std::span<const std::uint8_t> ram, std::uint32_t address) {
-    std::array<float, 4> sphere{};
-    if (address + sizeof(sphere) > ram.size()) {
-        return {};
+template <typename T>
+T record_at(std::span<const std::uint8_t, 0x100> record, std::uint32_t offset) {
+    T value{};
+    if (offset + sizeof(T) <= record.size()) {
+        std::memcpy(&value, record.data() + offset, sizeof(T));
     }
-    std::memcpy(sphere.data(), ram.data() + address, sizeof(sphere));
+    return value;
+}
+
+renderer::Vec3 record_vec3(std::span<const std::uint8_t, 0x100> record, std::uint32_t offset) {
+    return {
+        record_at<float>(record, offset),
+        record_at<float>(record, offset + 4),
+        record_at<float>(record, offset + 8),
+    };
+}
+
+std::array<float, 4> moby_sphere_record(std::span<const std::uint8_t, 0x100> record) {
+    std::array<float, 4> sphere{};
+    std::memcpy(sphere.data(), record.data(), sizeof(sphere));
     if (!(sphere[3] > 0.0f) || !std::all_of(sphere.begin(), sphere.end(), [](float value) {
             return std::isfinite(value);
         })) {
@@ -115,14 +129,17 @@ std::array<float, 4> moby_sphere(std::span<const std::uint8_t> ram, std::uint32_
     return sphere;
 }
 
-int drawn_class(
-    std::span<const std::uint8_t> ram, std::uint32_t m, int class_id, const ClassTables& tables
+int drawn_class_record(
+    std::span<const std::uint8_t> ram,
+    std::span<const std::uint8_t, 0x100> record,
+    int class_id,
+    const ClassTables& tables
 ) {
     if (tables.data == 0 || tables.numbers == 0) {
         return -1;
     }
-    const std::uint32_t slot = at<std::uint8_t>(ram, m + kMobyClassSlot);
-    const std::uint32_t data = at<std::uint32_t>(ram, m + kMobyClassData);
+    const std::uint32_t slot = record_at<std::uint8_t>(record, kMobyClassSlot);
+    const std::uint32_t data = record_at<std::uint32_t>(record, kMobyClassData);
     if (slot >= kClassSlots || data == 0
         || at<std::uint32_t>(ram, tables.data + 4 * slot) != data) {
         return -1;
@@ -145,8 +162,10 @@ constexpr int kArmors = 17;  // the rows the disc fills (extractor/wads.py ARMOR
 constexpr std::array<std::uint32_t, 2> kArmorSlots = {0x001DFC60u, 0x001DFC80u};
 constexpr std::uint32_t kArmorSlotBuffer = 0x04u;
 
-int armor_class(std::span<const std::uint8_t> ram, std::uint32_t m) {
-    const std::uint32_t data = at<std::uint32_t>(ram, m + kMobyClassData);
+int armor_class_record(
+    std::span<const std::uint8_t> ram, std::span<const std::uint8_t, 0x100> record
+) {
+    const std::uint32_t data = record_at<std::uint32_t>(record, kMobyClassData);
     for (const std::uint32_t slot : kArmorSlots) {
         if (data != 0 && at<std::uint32_t>(ram, slot + kArmorSlotBuffer) == data) {
             const auto armor = at<std::int32_t>(ram, slot);
@@ -156,33 +175,33 @@ int armor_class(std::span<const std::uint8_t> ram, std::uint32_t m) {
     return -1;
 }
 
-std::optional<host::LiveMoby> read_live_moby(
-    std::span<const std::uint8_t> ram, std::uint32_t m, const ClassTables& tables
+std::optional<host::LiveMoby> read_live_moby_record(
+    std::span<const std::uint8_t> ram,
+    std::uint32_t m,
+    std::span<const std::uint8_t, 0x100> record,
+    const ClassTables& tables
 ) {
-    if (m == 0 || m + 0x100u > ram.size()) {
-        return std::nullopt;
-    }
-    const renderer::Vec3 pos = vec3(ram, m + kMobyPos);
-    const float scale = at<float>(ram, m + kMobyScale);
+    const renderer::Vec3 pos = record_vec3(record, kMobyPos);
+    const float scale = record_at<float>(record, kMobyScale);
     if (!std::isfinite(pos[0]) || !std::isfinite(scale) || scale <= 0.0f || scale > 1000.0f) {
         return std::nullopt;
     }
     host::LiveMoby live;
     live.address = m;
-    live.class_id = at<std::int16_t>(ram, m + kMobyClass);
+    live.class_id = record_at<std::int16_t>(record, kMobyClass);
     if (live.class_id != 0) {
-        live.model_class = drawn_class(ram, m, live.class_id, tables);
+        live.model_class = drawn_class_record(ram, record, live.class_id, tables);
     }
     if ((live.model_class > 0 ? live.model_class : live.class_id) == kArmorClass) {
-        if (const int look = armor_class(ram, m); look > 0) {
+        if (const int look = armor_class_record(ram, record); look > 0) {
             live.model_class = look;
         }
     }
-    live.occlusion = at<std::uint16_t>(ram, m + kMobyOcclusion);
-    live.world_sphere = moby_sphere(ram, m);
-    const renderer::Vec3 r0 = vec3(ram, m + 0xC0u);
-    const renderer::Vec3 r1 = vec3(ram, m + 0xD0u);
-    const renderer::Vec3 r2 = vec3(ram, m + 0xE0u);
+    live.occlusion = record_at<std::uint16_t>(record, kMobyOcclusion);
+    live.world_sphere = moby_sphere_record(record);
+    const renderer::Vec3 r0 = record_vec3(record, 0xC0u);
+    const renderer::Vec3 r1 = record_vec3(record, 0xD0u);
+    const renderer::Vec3 r2 = record_vec3(record, 0xE0u);
     const auto usable = [](const renderer::Vec3& r) {
         return std::isfinite(r[0]) && std::isfinite(r[1]) && std::isfinite(r[2])
                && r[0] * r[0] + r[1] * r[1] + r[2] * r[2] > 1.0e-6f;
@@ -199,6 +218,17 @@ std::optional<host::LiveMoby> read_live_moby(
     return live;
 }
 
+std::optional<host::LiveMoby> read_live_moby(
+    std::span<const std::uint8_t> ram, std::uint32_t m, const ClassTables& tables
+) {
+    if (m == 0 || m + 0x100u > ram.size()) {
+        return std::nullopt;
+    }
+    return read_live_moby_record(
+        ram, m, std::span<const std::uint8_t, 0x100>(ram.data() + m, 0x100u), tables
+    );
+}
+
 // A class's bangles, as Going Commando's and Up Your Arsenal's: parts of its mesh past its LOD
 // lists, which a moby draws by the bits of its bangle word. Deadlocked's is at +0x74 (an s16;
 // MobyProc, func_00470BF0 0x00471274, and its bltz at 0x00471738): bit 15 clear, the class's mesh
@@ -210,10 +240,12 @@ constexpr int kBangleClasses = 100000;
 constexpr int kBangles = 15;
 
 // Adds `live` to `mobys` once for each part the game draws of it: its class's mesh, its bangles.
-void add_drawn_parts(
-    std::span<const std::uint8_t> ram, const host::LiveMoby& live, std::vector<host::LiveMoby>& mobys
+void add_drawn_parts_record(
+    std::span<const std::uint8_t, 0x100> record,
+    const host::LiveMoby& live,
+    std::vector<host::LiveMoby>& mobys
 ) {
-    const auto word = at<std::int16_t>(ram, live.address + kMobyBangles);
+    const auto word = record_at<std::int16_t>(record, kMobyBangles);
     if (word == 0 || live.class_id <= 0) {
         mobys.push_back(live);
         return;
@@ -233,6 +265,18 @@ void add_drawn_parts(
             mobys.push_back(part);
         }
     }
+}
+
+void add_drawn_parts(
+    std::span<const std::uint8_t> ram, const host::LiveMoby& live, std::vector<host::LiveMoby>& mobys
+) {
+    if (live.address + 0x100u > ram.size()) {
+        mobys.push_back(live);
+        return;
+    }
+    add_drawn_parts_record(
+        std::span<const std::uint8_t, 0x100>(ram.data() + live.address, 0x100u), live, mobys
+    );
 }
 
 float colour_byte(std::span<const std::uint8_t> ram, std::uint32_t address) {
@@ -329,6 +373,17 @@ public:
         // With its bangles (add_drawn_parts).
         if (const auto live = read_live_moby(ram, moby, class_tables())) {
             add_drawn_parts(ram, *live, mobys);
+        }
+    }
+
+    void add_moby_record(
+        std::span<const std::uint8_t> ram,
+        std::uint32_t moby,
+        std::span<const std::uint8_t, 0x100> record,
+        std::vector<host::LiveMoby>& mobys
+    ) const override {
+        if (const auto live = read_live_moby_record(ram, moby, record, class_tables())) {
+            add_drawn_parts_record(record, *live, mobys);
         }
     }
 

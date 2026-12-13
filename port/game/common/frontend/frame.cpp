@@ -1647,14 +1647,14 @@ void apply_mod_material(scene::Instance& instance, const mods::MobyMaterial& mat
 // directions weighted by each colour's (r + g + b) x 0.332 and normalised (0x2A5960). Returns the
 // colour (w 0) and world direction (w 0), or nothing when no light reaches the moby.
 std::optional<std::array<float, 8>> moby_point_light(
-    std::span<const std::uint8_t> ram, gaddr bank, std::uint32_t moby
+    std::span<const std::uint8_t> ram, gaddr bank, const std::uint8_t* moby
 ) {
     constexpr std::uint32_t kPoints = 16 * 0x40;
-    if (bank == 0 || bank + kPoints + 8 * 0x20 > ram.size() || moby + 0x10 > ram.size()) {
+    if (bank == 0 || bank + kPoints + 8 * 0x20 > ram.size() || moby == nullptr) {
         return std::nullopt;
     }
     std::array<float, 4> centre;
-    std::memcpy(centre.data(), ram.data() + moby, sizeof(centre));
+    std::memcpy(centre.data(), moby, sizeof(centre));
     std::array<float, 3> colour{}, direction{}, single{};
     int count = 0;
     for (std::uint32_t i = 0; i < 8; ++i) {
@@ -1949,6 +1949,7 @@ TickMobys pose_mobys(
         int joints = 0;
         bool target = false;
         std::size_t index = 0;
+        const std::vector<assets::rac1::JointMatrix>* captured_pose = nullptr;
     };
 
     std::vector<PoseJob> pose_jobs;
@@ -1981,15 +1982,15 @@ TickMobys pose_mobys(
         // (frontend/menu_layers.h).
         std::vector<float> own_tans;
         own_tans.reserve(g->moby_cameras.size());
-        for (const auto& [address, camera] : g->moby_cameras) {
-            own_tans.push_back(camera.tan_half_fov_x);
+        for (const State::MobyCamera& entry : g->moby_cameras) {
+            own_tans.push_back(entry.camera.tan_half_fov_x);
         }
         const FrameZoom zoom = frame_zoom(world_ran && !under_menu, state.tan_half_fov_x, own_tans);
         if (zoom.camera == FrameZoom::kWorld) {
             frame_focal = {state.focal_x, state.focal_y};
         } else if (zoom.camera >= 0) {
             const host::GameState& narrowest =
-                g->moby_cameras[static_cast<std::size_t>(zoom.camera)].second;
+                g->moby_cameras[static_cast<std::size_t>(zoom.camera)].camera;
             frame_focal = {narrowest.focal_x, narrowest.focal_y};
         }
         // Mobys the 2D path drew with lists of their own (the last list read: Going Commando's is
@@ -2001,36 +2002,56 @@ TickMobys pose_mobys(
             });
         };
         const bool narrow_buffers = g->render.profile->own_mobys_into_narrow_buffers();
-        for (const auto& [address, camera] : g->moby_cameras) {
+        for (const State::MobyCamera& entry : g->moby_cameras) {
             OwnCameraLayer layer =
-                narrow_buffers && marked(address, true) && frame_focal[0] > 0.0f
+                narrow_buffers && marked(entry.address, true) && frame_focal[0] > 0.0f
                     ? OwnCameraLayer::Texture
                     : own_camera_layer(
-                          camera.tan_half_fov_x, zoom, frame_focal[0] > 0.0f, under_menu
+                          entry.camera.tan_half_fov_x, zoom, frame_focal[0] > 0.0f, under_menu
                       );
             // A moby first drawn this tick, which the list (a tick behind) does not show yet: not
             // in the world this frame. Its layer is known from the next list. Placed in the world,
             // Fizzwidget showed for a frame as a head over the ship's canopy where level 0's closing
             // scene cuts to the cockpit; retail draws him only into the screen's buffer. Into the
             // texture it is drawn only at a marker, so it waits a frame.
-            if (narrow_buffers && layer == OwnCameraLayer::World && !marked(address, false)) {
+            if (narrow_buffers && layer == OwnCameraLayer::World && !marked(entry.address, false)) {
                 layer = OwnCameraLayer::Texture;
             }
             switch (layer) {
                 case OwnCameraLayer::Texture:
-                    into_texture.emplace(address, &camera);
+                    into_texture.emplace(entry.address, &entry.camera);
                     break;
                 case OwnCameraLayer::Screen:
-                    on_screen.emplace(address, &camera);
+                    on_screen.emplace(entry.address, &entry.camera);
                     break;
                 case OwnCameraLayer::World:
                     break;
             }
-            if (!drawn(address)) {
-                g->render.profile->add_moby(ram, address, state.mobys);
+            if (!drawn(entry.address)) {
+                if (!entry.parts.empty()) {
+                    for (const host::LiveMoby& part : entry.parts) {
+                        state.mobys.push_back(part);
+                    }
+                } else {
+                    g->render.profile->add_moby(ram, entry.address, state.mobys);
+                }
             }
         }
     }
+    const auto find_camera = [&](std::uint32_t address) -> const State::MobyCamera* {
+        for (const State::MobyCamera& entry : g->moby_cameras) {
+            if (entry.address == address) {
+                return &entry;
+            }
+        }
+        return nullptr;
+    };
+    const auto moby_bytes = [&](std::uint32_t address) -> const std::uint8_t* {
+        if (const State::MobyCamera* snap = find_camera(address); snap != nullptr && snap->has_record) {
+            return snap->record.data();
+        }
+        return address + 0x100u <= ram.size() ? ram.data() + address : nullptr;
+    };
     openrac_infobot_presentation infobot_presentation{};
     const bool presenting_infobot =
         openrac_game_play_host && openrac_game_play_host->infobot_presentation
@@ -2091,16 +2112,17 @@ TickMobys pose_mobys(
             continue;
         }
         const bool extra = index >= listed;
+        const State::MobyCamera* snap = find_camera(m.address);
+        const std::uint8_t* rec = moby_bytes(m.address);
         // Hidden (mode bits 0x81): MobyProc does not draw it (the parked ship while the landing one
         // comes down, Clank's spare parts, Umbris's water plates, whose wave grid is drawn instead).
-        if (m.address + 0x36 <= ram.size() && (ram[m.address + 0x34] & 0x81) != 0) {
+        if (rec != nullptr && (rec[0x34] & 0x81) != 0) {
             continue;
         }
         // A draw distance (+0x32) of 0: MobyProc's distance test never passes, so the game never draws
         // it. Volumes and blockers the levels place as mobys (Veldin's grey box behind the start, the
         // walls of Kalebo III's landing) are such: untextured, they showed as solid grey walls.
-        if (!extra && m.address + 0x34 <= ram.size()
-            && (ram[m.address + 0x32] | ram[m.address + 0x33]) == 0) {
+        if (!extra && rec != nullptr && (rec[0x32] | rec[0x33]) == 0) {
             continue;
         }
         // Beyond its draw distance, or wholly behind the near plane: MobyProc does not draw it
@@ -2110,13 +2132,10 @@ TickMobys pose_mobys(
         // game never draws them, while drawn here they covered the sky in cyan. A moby the game
         // draws with a camera of its own (the menus', the vendor's) is not the world camera's to
         // cull or fade.
-        const bool own_camera =
-            std::any_of(g->moby_cameras.begin(), g->moby_cameras.end(), [&](const auto& c) {
-                return c.first == m.address;
-            });
+        const bool own_camera = snap != nullptr;
         std::optional<std::uint8_t> distance_fade = std::uint8_t{0x80};
         std::uint8_t drawn_views = kEveryView;
-        if (!extra && world_ran && m.address + 0x34 <= ram.size() && !own_camera) {
+        if (!extra && world_ran && rec != nullptr && !own_camera) {
             // The freecam flies away from the game's camera, whose depth and sides it is not: a
             // moby behind Ratchet is in its view. Kept by its draw distance from the game's camera
             // in any direction, the window's own view of the freecam culls the rest.
@@ -2174,10 +2193,7 @@ TickMobys pose_mobys(
             continue;
 #endif
         }
-        if (only_own_camera
-            && std::none_of(g->moby_cameras.begin(), g->moby_cameras.end(), [&](const auto& c) {
-                   return c.first == m.address;
-               })) {
+        if (only_own_camera && !own_camera) {
             continue;
         }
         // A mesh a mod draws this moby with instead (interface 1.33): for the moby it was set on
@@ -2421,8 +2437,8 @@ TickMobys pose_mobys(
                 (shape.min[2] + shape.max[2]) * .5f
             };
             float angle = 0;
-            if (m.address + 0x4c <= ram.size()) {
-                std::memcpy(&angle, ram.data() + m.address + 0x48, sizeof angle);
+            if (rec != nullptr) {
+                std::memcpy(&angle, rec + 0x48, sizeof angle);
             }
             if (replacement_class != 0x2EE) {
                 // Gold Bolts tumble around randomized X/Y axes. Equipment instead
@@ -2509,8 +2525,8 @@ TickMobys pose_mobys(
         // A moby drawn as another model (scene/moby_skin.h): its class's logic, the skin's look, at
         // the skin's scale. Its pose is the skin's own animation, below.
         const scene::MobySkin* skin = nullptr;
-        if (!g->moby_skins.empty() && m.address + 0x100 <= ram.size()) {
-            const int id = g->render.profile->moby_spawn_id(ram.data() + m.address);
+        if (!g->moby_skins.empty() && rec != nullptr) {
+            const int id = g->render.profile->moby_spawn_id(rec);
             const auto found = g->moby_skins.by_spawn_id.find(id);
             if (id >= 0 && found != g->moby_skins.by_spawn_id.end()) {
                 skin = &found->second;
@@ -2528,10 +2544,10 @@ TickMobys pose_mobys(
         // far moby comes in gradually instead of at once); else a vertex alpha below 0x80 blends it
         // at that alpha (the explosions' flashes start at 0x20..0x40 and fade out; a fireball can
         // be spawned below 0x80).
-        if (m.address + 0x36 <= ram.size()) {
+        if (rec != nullptr) {
             // The alpha at which a menu's model shows whole: half of the game's full 0x80.
             constexpr unsigned kMenuFadeEnd = 0x40;
-            const std::uint8_t* b = ram.data() + m.address;
+            const std::uint8_t* b = rec;
             const unsigned mode = b[0x34] | b[0x35] << 8;
             const unsigned fade = distance_fade.value_or(0x80);
             const unsigned alpha = (fade * b[0x23]) >> 7;
@@ -2573,8 +2589,8 @@ TickMobys pose_mobys(
         // keeps its own bank (GameProfile::light_bank, which light_scene copies each tick), that
         // bank's: Deadlocked's levels export none.
         if ((!g->render.level.light_sets.empty() || g->render.profile->light_bank() != 0)
-            && m.address + 0x100 <= ram.size()) {
-            const std::uint8_t* b = ram.data() + m.address;
+            && rec != nullptr) {
+            const std::uint8_t* b = rec;
             instance.moby_light =
                 {static_cast<float>(b[0x38]),
                  static_cast<float>(b[0x39]),
@@ -2592,7 +2608,7 @@ TickMobys pose_mobys(
                  b[0x3E] / 128.0f,
                  (b[0x34] & 0x10) != 0 ? static_cast<float>(glow) + 1.0f : 0.0f};
             if (point_bank != 0 && point_lit.size() < kPointLitMobys) {
-                if (const auto light = moby_point_light(ram, point_bank, m.address)) {
+                if (const auto light = moby_point_light(ram, point_bank, rec)) {
                     point_lit.push_back(*light);
                     instance.moby_light[0] += 256.0f * static_cast<float>(point_lit.size());
                 }
@@ -2601,8 +2617,8 @@ TickMobys pose_mobys(
         // Preserve explicit gameplay colour writes while that RGB is still
         // current. Countdown crates restore their saved colour between flashes;
         // once restored they automatically resume normal GI. No class whitelist.
-        if (m.address + 0x3f <= ram.size()) {
-            const auto* b = ram.data() + m.address;
+        if (rec != nullptr) {
+            const auto* b = rec;
             const unsigned colour = b[0x3c] | b[0x3d] << 8 | b[0x3e] << 16;
             if (g->scripted_moby_colours.matches(g->loaded, m.address, colour)) {
                 instance.moby_light[3] = -1.0f;
@@ -2620,8 +2636,8 @@ TickMobys pose_mobys(
                 (shape.min[2] + shape.max[2]) * .5f
             };
             float spin_angle = 0;
-            if (m.address + 0x4c <= ram.size()) {
-                std::memcpy(&spin_angle, ram.data() + m.address + 0x48, sizeof spin_angle);
+            if (rec != nullptr) {
+                std::memcpy(&spin_angle, rec + 0x48, sizeof spin_angle);
             }
             instance.matrix = preview::can_hologram_basis(instance.matrix, replacement_class);
             instance.matrix = preview::orient(
@@ -2629,11 +2645,8 @@ TickMobys pose_mobys(
             );
             if (a.pivot_enabled) {
                 auto view = state.view();
-                for (const auto& [address, camera] : g->moby_cameras) {
-                    if (address == m.address) {
-                        view = camera.view();
-                        break;
-                    }
+                if (snap != nullptr) {
+                    view = snap->camera.view();
                 }
                 instance.matrix = preview::spin_pivot(
                     instance.matrix, a.spin ? spin_angle : 0, a, {view[0], view[4], view[8]}
@@ -2642,30 +2655,22 @@ TickMobys pose_mobys(
         }
         // Drawn by the game with a camera of its own: placed so the world's camera sees it where
         // that camera did (M' = V_world^-1 V_own M), as ReRAC draws the menu's frame objects.
-        for (const auto& [address, camera] : g->moby_cameras) {
-            if (into_texture.contains(m.address)) {
-                break;
-            }
-            if (address == m.address && instance.moby_light[3] == 1.0f) {
+        if (snap != nullptr && !into_texture.contains(m.address)) {
+            if (instance.moby_light[3] == 1.0f) {
                 // One of the 2D layer's: in a picture wider than the game's it is cut at the game's
                 // picture's sides (mesh.vert), where those parked beside the screen stay unseen.
                 instance.moby_light[3] = 2.0f;
             }
-            if (address == m.address) {
-                instance.world_sphere = {};  // this object belongs to another camera's space
-                instance.occlusion = scene::Pvs::always;
-            }
+            instance.world_sphere = {};  // this object belongs to another camera's space
+            instance.occlusion = scene::Pvs::always;
             // Drawn on the screen with its own camera: not placed in the world's.
-            if (address == m.address && on_screen.contains(m.address)) {
-                break;
-            }
-            if (address == m.address
-                && (camera.camera_position != state.camera_position
-                    || camera.forward != state.forward)) {
+            if (!on_screen.contains(m.address)
+                && (snap->camera.camera_position != state.camera_position
+                    || snap->camera.forward != state.forward)) {
                 instance.matrix = renderer::multiply(
-                    rigid_inverse(state.view()), renderer::multiply(camera.view(), instance.matrix)
+                    rigid_inverse(state.view()),
+                    renderer::multiply(snap->camera.view(), instance.matrix)
                 );
-                break;
             }
         }
         // A mod's material on it (interface 1.23), wherever it is drawn: the world or a target.
@@ -2706,7 +2711,8 @@ TickMobys pose_mobys(
         }
         if (skin != nullptr) {
             // The skin's animation for the class's sequence, from when the sequence began.
-            const int sequence = ram[m.address + g->render.profile->moby_anim_fields() + 2];
+            const int sequence =
+                rec != nullptr ? rec[g->render.profile->moby_anim_fields() + 2] : 0;
             const auto pose =
                 animate ? scene::prop_rig_palette(
                               skin->rig,
@@ -2764,7 +2770,11 @@ TickMobys pose_mobys(
         if (animate && joints > 0 && skin == nullptr && !replacement_pose) {
             const bool target = into_texture.contains(m.address) || on_screen.contains(m.address);
             pose_jobs.push_back(
-                {m.address, joints, target, target ? target_mobys.size() : live.size()}
+                {m.address,
+                 joints,
+                 target,
+                 target ? target_mobys.size() : live.size(),
+                 snap != nullptr && snap->has_record ? &snap->palette : nullptr}
             );
         }
         // Only world instances attach to water; menu and render-to-texture previews keep their poses.
@@ -3183,6 +3193,10 @@ TickMobys pose_mobys(
     }
     std::vector<std::vector<assets::rac1::JointMatrix>> poses(pose_jobs.size());
     parallel::for_each(pose_jobs.size(), [&](std::size_t i) {
+        if (pose_jobs[i].captured_pose != nullptr) {
+            poses[i] = *pose_jobs[i].captured_pose;
+            return;
+        }
         poses[i] = sleeping_keys[i]
                        ? scene::moby_palette(ram, pose_jobs[i].address, *sleeping_keys[i])
                        : scene::moby_palette(ram, pose_jobs[i].address);
