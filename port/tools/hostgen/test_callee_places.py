@@ -20,6 +20,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import asmc  # noqa: E402
+import ctype  # noqa: E402
+import variant_check  # noqa: E402
+from program import Function, Program, Signature  # noqa: E402
 
 PLACES = {
     "func_00544548": [(-1, 0x544548), (4, 0x66A2E8)],
@@ -56,6 +59,23 @@ class CalleePlacesTest(unittest.TestCase):
     def test_a_place_the_catalogue_names_for_the_level_still_comes_first(self):
         by_place = {(4, 0x544548): "func_00473A88", (-1, 0x544548): "func_00544548"}
         self.assertEqual(self.callee(4, 0x544548, by_place), "func_00473A88")
+
+
+class VariantSignatureTest(unittest.TestCase):
+    def test_a_split_copy_uses_its_own_signature(self):
+        parent, variant = "func_L00_0061E678", "func_L07_00573210"
+        integer, floating = "func_L00_005C84D8", "func_L01_005E5BC0"
+        program = Program()
+        for name, result in ((parent, "int"), (variant, "float"), (integer, "int"), (floating, "float")):
+            program.functions[name] = Function(name, Signature(ctype.Base(result), ()))
+        rows = [
+            (parent, integer, 1, "00568618", 2, set(), {"v0", "f0"}),
+            (parent, floating, 7, "00573210", 2, set(), {"v0", "f0"}),
+        ]
+        self.assertIn(parent, variant_check.findings(program, rows))
+        program.split_parent[variant] = parent
+        program.places[variant] = [(7, 0x00573210)]
+        self.assertEqual(variant_check.findings(program, rows), {})
 
 
 if __name__ == "__main__":
