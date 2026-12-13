@@ -1717,9 +1717,37 @@ void dst_alpha_shader_blends() {
     CHECK(!dst_alpha_shader_blend(s));
 }
 
+void wide_world_layer_classification() {
+    DirectState s;
+    s.textured = true;
+    s.depth.enabled = true;
+    s.depth.compare = DepthCompare::GreaterEqual;
+
+    // Off-screen target full-height depth-tested layer (e.g. 0x3BE0 rain/haze) spans wide target.
+    s.source = 0x3be0u;
+    CHECK(is_world_layer(s, -0.998f, 1.002f));
+
+    // VRAM-textured full-height depth-tested layer (source == 0) also spans wide target.
+    s.source = 0;
+    CHECK(is_world_layer(s, -1.0f, 1.0f));
+
+    // 2D UI panel with ZTST ALWAYS stays narrowed to 4:3 even when full-height.
+    s.depth.compare = DepthCompare::Always;
+    CHECK(!is_world_layer(s, -1.0f, 1.0f));
+
+    // Partial-height depth-tested sprite stays narrowed.
+    s.depth.compare = DepthCompare::GreaterEqual;
+    CHECK(!is_world_layer(s, -0.5f, 0.5f));
+
+    // Depth-test disabled stays narrowed.
+    s.depth.enabled = false;
+    CHECK(!is_world_layer(s, -1.0f, 1.0f));
+}
+
 int main() {
     blend_weights();
     dst_alpha_shader_blends();
+    wide_world_layer_classification();
     item_after_context_two();
     recorded_screen_effect();
     opaque_effects();

@@ -209,6 +209,7 @@ func_0045CA60	boot	rac4RequestLevelChange	wrap	the front end's request_level_cha
 func_004F24A8	boot	rac4LoadingPlanet	wrap	a level number to the loading screen's planet through a jump table into split-off 8-byte cases (host/program.c)	int (int)
 func_004F5C80	render	rac4LoadingFrame	wrap	the loading screen's frame (boot program): notes that it showed, for the loading world (host/render.c)	int (int)
 func_00470BF0	render	rac4MobyProcBoot	wrap	the boot program's MobyProc: over the loading screen its mobys are drawn natively from level 97 (host/render.c)	int (int, int, int, int)
+func_004DF098	render	rac4SkyDrawShellBoot	wrap	the boot program's SkyDrawShell: over the loading screen its sky shells are drawn natively from level 97 (host/render.c)	void (int)
 func_L01_0056B5B0	shared	rac4WaveIdle	wrap	an arena wave manager's idle check; OPENRAC_RAC4_SKIP_WAVES marks its waves done (host/program.c)	int (int)
 func_L00_005B2E70	boot	rac4FadeStep	wrap	TEMP: the screen-fade step (fade += step per player until step + 1.0); also done once every fade has reached 1.0, so the exit pad's fade-out ends (host/program.c)	int (float)
 func_L00_005E8490	shared	rac4MobyCollDamage	wrap	mobyCollDamage (moby, damager, flags, place, push, damage): while the test menu's kill all runs, hits on Ratchet's combat bots (class 9867) are dropped (host/test_menu.c)	float (int, int, int, int, int, float)

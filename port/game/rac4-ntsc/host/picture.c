@@ -10,10 +10,10 @@
  * - Off-screen texture uploads (e.g. func_0054C8B0 -> 0x00300000): write to texture VRAM and are
  *   later sampled by textured sprites, so they fall through to the game's GS transfers.
  *
- * In a picture wider than 4:3, the sides are filled with a shrunk, blurred, darkened backdrop
- * drawn under the picture over the whole window. */
+ * In a picture wider than 4:3, the artwork is cover-cropped uniformly across the whole wide target
+ * so full-screen backdrops (main menu stadium, loading art) fill 16:9 seamlessly without either a
+ * 4:3 centre box or horizontal stretching. */
 #include <stdint.h>
-#include <string.h>
 
 #include "openrac/frame.h"
 #include "openrac/game_host.h"
@@ -28,26 +28,6 @@ int func_L00_00679840__game(int pixels, int frame, int width, int height);
 #define MAIN_LIST_CURSOR 0x00221E20u
 #define LEVEL_LIST_CURSOR OPENRAC_LDATA(0, 0x00222EE0u)
 
-#define BACKDROP_PICTURE 0x52340002u
-#define BACKDROP_SHRINK 8
-#define BACKDROP_WIDTH (512 / BACKDROP_SHRINK)
-#define BACKDROP_HEIGHT (512 / BACKDROP_SHRINK)
-#define BACKDROP_LIGHT 224
-
-static int s_backdrop_rows;
-static uint32_t s_backdrop_hash;
-static uint8_t s_backdrop[BACKDROP_WIDTH * BACKDROP_HEIGHT * 4];
-
-static uint32_t picture_hash(const uint8_t* p, uint32_t bytes) {
-    uint32_t h = 2166136261u;
-    for (uint32_t k = 0; k < bytes; k += 4u * 61u) {
-        uint32_t w;
-        memcpy(&w, p + k, sizeof w);
-        h = (h ^ w) * 16777619u;
-    }
-    return h;
-}
-
 static uint64_t picture_tex0(uint32_t frame, int width, int height) {
     uint64_t tw = 0, th = 0;
     while ((1 << tw) < width) {
@@ -58,58 +38,6 @@ static uint64_t picture_tex0(uint32_t frame, int width, int height) {
     }
     return (uint64_t)((frame >> 8) & 0x3FFFu) | ((uint64_t)((width >> 6) & 0x3F) << 14) | (tw << 26)
            | (th << 30) | (1ull << 34);
-}
-
-static int make_backdrop(const uint8_t* from, int lines) {
-    static int sums[BACKDROP_HEIGHT][BACKDROP_WIDTH][3];
-    static int pass[BACKDROP_HEIGHT][BACKDROP_WIDTH][3];
-    const int rows = (lines + BACKDROP_SHRINK - 1) / BACKDROP_SHRINK;
-    for (int y = 0; y < rows; ++y) {
-        for (int x = 0; x < BACKDROP_WIDTH; ++x) {
-            int r = 0, g = 0, b = 0, n = 0;
-            for (int py = y * BACKDROP_SHRINK; py < (y + 1) * BACKDROP_SHRINK && py < lines; ++py) {
-                const uint8_t* p = from + ((size_t)py * 512u + (size_t)x * BACKDROP_SHRINK) * 4u;
-                for (int px = 0; px < BACKDROP_SHRINK; ++px, p += 4, ++n) {
-                    r += p[0];
-                    g += p[1];
-                    b += p[2];
-                }
-            }
-            sums[y][x][0] = r / n;
-            sums[y][x][1] = g / n;
-            sums[y][x][2] = b / n;
-        }
-    }
-    for (int round = 0; round < 3; ++round) {
-        for (int y = 0; y < rows; ++y) {
-            for (int x = 0; x < BACKDROP_WIDTH; ++x) {
-                const int l = x > 0 ? x - 1 : x;
-                const int r = x + 1 < BACKDROP_WIDTH ? x + 1 : x;
-                for (int c = 0; c < 3; ++c) {
-                    pass[y][x][c] = (sums[y][l][c] + sums[y][x][c] * 2 + sums[y][r][c]) / 4;
-                }
-            }
-        }
-        for (int y = 0; y < rows; ++y) {
-            const int u = y > 0 ? y - 1 : y;
-            const int d = y + 1 < rows ? y + 1 : y;
-            for (int x = 0; x < BACKDROP_WIDTH; ++x) {
-                for (int c = 0; c < 3; ++c) {
-                    sums[y][x][c] = (pass[u][x][c] + pass[y][x][c] * 2 + pass[d][x][c]) / 4;
-                }
-            }
-        }
-    }
-    for (int y = 0; y < rows; ++y) {
-        for (int x = 0; x < BACKDROP_WIDTH; ++x) {
-            uint8_t* p = s_backdrop + ((size_t)y * BACKDROP_WIDTH + (size_t)x) * 4u;
-            for (int c = 0; c < 3; ++c) {
-                p[c] = (uint8_t)(sums[y][x][c] * BACKDROP_LIGHT / 256);
-            }
-            p[3] = 0x80;
-        }
-    }
-    return rows;
 }
 
 static int draw_picture(
@@ -129,19 +57,6 @@ static int draw_picture(
         return 0;
     }
     openrac_frame_anchor_at(cursor);
-    const float wider = openrac_game_picture_wider();
-    if (wider > 1.001f && width == 512 && height <= BACKDROP_HEIGHT * BACKDROP_SHRINK) {
-        const uint8_t* rgba = (const uint8_t*)G(src);
-        const uint32_t hash = picture_hash(rgba, bytes);
-        if (s_backdrop_rows == 0 || s_backdrop_hash != hash) {
-            s_backdrop_rows = make_backdrop(rgba, height);
-            s_backdrop_hash = hash;
-        }
-        openrac_frame_picture_set(BACKDROP_PICTURE, s_backdrop, BACKDROP_WIDTH, s_backdrop_rows);
-        openrac_frame_picture(
-            BACKDROP_PICTURE, NULL, 0x80808080u, OPENRAC_BLEND_OPAQUE | OPENRAC_PICTURE_WHOLE
-        );
-    }
     const openrac_game_ui_image image = {
         src,
         0,
@@ -151,7 +66,20 @@ static int draw_picture(
         0,
         {0, 0},
     };
-    openrac_frame_picture_image(&image, NULL, 0x80808080u, OPENRAC_BLEND_OPAQUE);
+    const float wider = openrac_game_picture_wider();
+    if (wider > 1.001f) {
+        /* Uniform aspect-preserving cover-crop across the whole wide target (FrameCommand's 2D
+         * coordinate space defaults to 512x448): fills 16:9 edge-to-edge without a 4:3 box or
+         * horizontal stretch; cap vertical crop at 1.5x so ultra-wide does not over-crop. */
+        const float crop = wider < 1.5f ? wider : 1.5f;
+        const float margin = 448.0f * (crop - 1.0f) * 0.5f;
+        const float rect[4] = {0.0f, -margin, 512.0f, 448.0f + margin};
+        openrac_frame_picture_image(
+            &image, rect, 0x80808080u, OPENRAC_BLEND_OPAQUE | OPENRAC_PICTURE_WHOLE
+        );
+    } else {
+        openrac_frame_picture_image(&image, NULL, 0x80808080u, OPENRAC_BLEND_OPAQUE);
+    }
     *tex0_out = picture_tex0((uint32_t)frame, width, height);
     return 1;
 }

@@ -177,6 +177,14 @@ struct DirectState {
     bool operator==(const DirectState&) const = default;
 };
 
+// A textured layer laid over the world down the screen's whole height and tested against the
+// world's depth is a world layer (weather, bloom/haze, sky overlay) and spans the whole wide
+// target rather than being narrowed into the 4:3 picture middle.
+inline bool is_world_layer(const DirectState& s, float lo_y, float hi_y) {
+    return s.textured && s.depth.enabled && s.depth.compare != DepthCompare::Always
+           && lo_y <= -0.995f && hi_y >= 0.995f;
+}
+
 // One draw: a state and the run of vertices drawn with it, or a vertexless step.
 struct DirectDraw {
     DirectState state;        // its state

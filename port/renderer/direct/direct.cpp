@@ -4603,14 +4603,12 @@ void DirectRenderer::flush(RenderState& state, bool background) {
                 const float lo_y = std::min({placed[i].y, placed[i + 1].y, placed[i + 2].y});
                 const float hi_y = std::max({placed[i].y, placed[i + 1].y, placed[i + 2].y});
 
-                // A layer of an off-screen target laid over the world down the screen's whole
-                // height and tested against the world's depth is the world's, and the world spans
-                // the whole target. (Night Flight's rain: a half-size buffer of streaks added over
-                // the frame in strips 32 pixels wide. Narrowed into the middle, it ended in hard
-                // seams at the picture's sides, a curtain over the grey void past the terrain.)
-                const bool world_layer = s.textured && s.source != 0 && s.depth.enabled
-                                         && s.depth.compare != DepthCompare::Always
-                                         && lo_y <= -0.995f && hi_y >= 0.995f;
+                // A textured layer laid over the world down the screen's whole height and tested
+                // against the world's depth (whether sampled from an off-screen target like Night
+                // Flight's 0x3BE0 rain/haze or a VRAM texture) is the world's, and the world spans
+                // the whole target. Narrowed into the 4:3 middle, it ended in hard seams at
+                // 12.5%/87.5%.
+                const bool world_layer = is_world_layer(s, lo_y, hi_y);
 
                 const bool whole = of_frame || s.whole || world_layer
                                    || (!s.textured

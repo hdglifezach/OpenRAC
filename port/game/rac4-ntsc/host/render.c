@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "game_protos.h"
+#include "openrac/frame.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 
@@ -223,9 +224,13 @@ int func_L00_005DE2A8(void) {
 #define BOOT_CAMERA_ROWS  0x00229BE0u
 #define BOOT_VIEW_CONTEXT 0x00237240u
 #define BOOT_MOBY_GROUPS  0x0023A880u
+#define BOOT_LIST_POINTER 0x00221E20u
+#define BOOT_SKY_HEADER   0x00221CF0u
+#define BOOT_SKY_MATRIX   0x00323280u
 
 int func_004F5C80__game(int a0);
 int func_00470BF0__game(int a0, int a1, int a2, int a3);
+void func_004DF098__game(int a0);
 
 static unsigned g_frame = 1;
 static unsigned g_loading_frame = 0;
@@ -248,6 +253,32 @@ int func_004F5C80(int a0) {
     return func_004F5C80__game(a0);
 }
 
+/* The boot program's SkyDrawShell (0x004DF098, counterpart of levels' func_L00_00669BC8 and
+ * rac3-pal's func_003CE798): over the loading screen, the sky shells (stars and nebula, built into
+ * BOOT_SKY_MATRIX by func_004DEBA0) are drawn natively from level 97's exported sky.glb so the
+ * starfield spans the full widescreen view instead of going out as 4:3-narrowed GS packets behind
+ * the widescreen ship. */
+void func_004DF098(int shell) {
+    if (!rac4_loading_active()) {
+        func_004DF098__game(shell);
+        return;
+    }
+    const gaddr hdr = GREF(gaddr, BOOT_SKY_HEADER);
+    if (hdr == 0 || hdr + 8u > 0x02000000u || shell < 0 || shell >= GREF(int16_t, hdr + 6u)) {
+        return;
+    }
+    openrac_game_world_view();
+    float m[16] = {
+        1.0f, 0.0f, 0.0f, 0.0f,
+        0.0f, 1.0f, 0.0f, 0.0f,
+        0.0f, 0.0f, 1.0f, 0.0f,
+        0.0f, 0.0f, 0.0f, 1.0f,
+    };
+    memcpy(m, G(BOOT_SKY_MATRIX), sizeof(m));
+    openrac_game_sky_shell(shell, m);
+    openrac_game_draw(OPENRAC_DRAW_SKY);
+}
+
 /* The boot program's MobyProc: over the loading screen, the mobys are the loading world's (level
  * 97, extracted from the pack) and drawn natively, as the levels' copy draws theirs; elsewhere the
  * game's own. */
@@ -267,6 +298,12 @@ int func_00470BF0(int a0, int a1, int a2, int a3) {
             ++count;
         }
     }
+    /* Split the loading screen's 2D display list here (like rac3-pal's func_003CB6B8): the clear
+     * stays under the loading world while the destination planet name text drawn afterwards stays
+     * on top of the native sky and ship. */
+    openrac_game_world_view();
+    openrac_frame_anchor_at(BOOT_LIST_POINTER);
+    openrac_frame_world(OPENRAC_DRAW_MOBYS);
     openrac_game_draw(OPENRAC_DRAW_MOBYS);
     openrac_frame_mobys((gaddr)a0, count);
     return a1;
