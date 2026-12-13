@@ -34,6 +34,7 @@
 #include "common/log.h"
 #include "frontend.h"
 #include "game/common/frontend/state.h"
+#include "game/common/frontend/test_menu.h"
 #include "openrac/game_host.h"
 
 namespace openrac::frontend {
@@ -372,6 +373,10 @@ void scripted_pad_after_mods(int port, std::uint8_t* report, int size) {
     const std::uint16_t was = buttons;
     std::uint8_t was_analog[4];
     std::memcpy(was_analog, analog, sizeof was_analog);
+    // Keyboard and mouse can add Start or Cross after the frontend filtered the pad.
+    // While waiting for period or navigating Load Game / Planet Select, keep only the
+    // menu's scripted input. Record the resulting pad and update pressures below.
+    test_menu::filter_pad(buttons, analog, g->index);
     scripted_pad(buttons, analog);
 
     if (buttons == was && std::memcmp(analog, was_analog, sizeof analog) == 0) {
