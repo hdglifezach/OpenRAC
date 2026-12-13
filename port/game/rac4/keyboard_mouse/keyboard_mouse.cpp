@@ -58,6 +58,10 @@ constexpr std::uint32_t kFollowFastTurn = 0x08u;   // the full stick's turn a ti
 constexpr std::uint32_t kFollowTurn = 0x0Cu;       // the stick's turn a tick at 0.75 (0.0524)
 constexpr std::uint32_t kFollowTurnRamp = 0x10u;   // the turn's growth a tick (0.0035)
 constexpr std::uint32_t kFollowPitch = 0x20u;      // > 0 looks down
+// How much the game turns the camera to a place itself (Boot Camp's "look at" steps: 1, with the
+// moby at +0x4C and its place at +0x50); 0 while the player turns it. While it does, the game
+// pulls the yaw back whatever the stick does, so the mouse leaves it alone too.
+constexpr std::uint32_t kFollowLookAtWeight = 0x70u;
 constexpr std::uint32_t kFollowPitchDown = 0x74u;  // its limit looking down (1.4835, 85 degrees)
 constexpr std::uint32_t kFollowPitchUp = 0x78u;    // its limit looking up (-1.2217, -70 degrees)
 constexpr std::uint32_t kRamBytes = 32u << 20;
@@ -321,6 +325,9 @@ const char* follow_turn_why(float dx, float dy) {
                       && std::isfinite(pitch) && pitch >= up - 0.01f && pitch <= down + 0.01f;
     if (!sane) {
         return "no follow camera";
+    }
+    if (m.read<float>(cam + kFollowLookAtWeight) != 0.0f) {
+        return "the game aims the camera";
     }
     // The view on screen is this camera's: its heading is the camera's yaw (give or take the last
     // tick's turn, the game's or the mouse's).
