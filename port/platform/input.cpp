@@ -15,6 +15,7 @@
 #include "platform/bindings.h"
 #include "platform/key_layout.h"
 #include "platform/raw_mouse.h"
+#include "platform/stuck_keys.h"
 
 namespace openrac::platform {
 namespace {
@@ -962,9 +963,14 @@ void Input::update() {
     // when another window took the keyboard never comes.
     const bool keyboard_ours = (SDL_GetKeyboardFocus() != nullptr || scripted_hidden())
                                && (SDL_GetModState() & SDL_KMOD_GUI) == 0;
-    const std::span<const bool> keys(
-        state, state != nullptr && keyboard_ours ? static_cast<std::size_t>(key_count) : 0
-    );
+    // SDL's keys, less a modifier whose key-up an Alt+Tab swallowed (stuck_keys.h).
+    std::array<bool, kKeyCount> sdl_keys{};
+    const std::size_t sdl_count =
+        state != nullptr && keyboard_ours ? std::min(static_cast<std::size_t>(key_count), kKeyCount)
+                                          : 0;
+    std::copy_n(state, sdl_count, sdl_keys.begin());
+    let_go_stuck_modifiers(sdl_keys.data(), sdl_count);
+    const std::span<const bool> keys(sdl_keys.data(), sdl_count);
 
     // The keyboard and mouse for the mods: what is held now, and what went down since the last
     // frame.
@@ -1277,6 +1283,7 @@ std::array<bool, kKeyCount> Input::read_keyboard() {
         std::copy_n(
             state, std::min(static_cast<std::size_t>(key_count), kKeyCount), held_keys.begin()
         );
+        let_go_stuck_modifiers(held_keys.data(), held_keys.size());
     }
 
     m_last_keys = held_keys;
