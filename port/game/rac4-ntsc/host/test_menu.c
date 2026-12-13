@@ -937,8 +937,17 @@ static void tick(int god, int ammo) {
             ++pending.in_level;
         }
         uint8_t* block = block_of(pending.level);
-        const int running = overlay == pending.level && pending.records > 0
-                            && (block[pending.record * RECORD + 8] & 4) != 0;
+        /* The picked record's bit 2 (active); the station's tournament records are in its block too. */
+        const int running = overlay == pending.level && (block[pending.record * RECORD + 8] & 4) != 0;
+        if (overlay == pending.level && pending.in_level == 600) {
+            /* The verdict the launchers' sweep reads: did the pick start, or does the level wait at a
+             * menu (index word not the pick's, or its record not active)? */
+            int32_t index;
+            memcpy(&index, G(openrac_relocate_level_data(1, INDEX_WORD_L1)), 4);
+            fprintf(stderr, "[info] rac4 test menu: check level %d: index word %d (wanted %d), record status 0x%02x -> %s\n",
+                    pending.level, (int)index, pending.record, block[pending.record * RECORD + 8],
+                    (index == pending.record && running) ? "STARTED" : "NOT STARTED");
+        }
         /* Some challenges (Kronos's Introducing Shellshock) wait at a briefing for Cross before their
          * record turns active: after 2400 ticks on the level the others are listed anyway. */
         if (running || pending.in_level > 2400 || pending.ticks > 20000) {
