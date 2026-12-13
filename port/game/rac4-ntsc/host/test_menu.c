@@ -22,6 +22,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
@@ -47,12 +48,15 @@
 
 typedef struct place {
     const char* name;
-    int level;   /* 0: none the menu can start (the tournaments run in the Battledome, level 1) */
-    int records; /* records the planet defines (retail's counts) */
+    int level;   /* 1: DreadZone Station (its own challenges and the tournaments, in the Battledome) */
+    int records; /* records the planet defines (retail's counts); for the station, challenges listed */
     int hidden;  /* a record not listed in retail (and black-screens when forced), or -1 */
     const char* note;
     const char* names[MAX_CHALLENGES];
     const char* kinds[MAX_CHALLENGES];
+    /* The station's challenge index words (lane_og_tournaments.md: the game's name table, index =
+     * name position + 6; Ace Hardlight 0x27); the planets' index is their record. */
+    int index[MAX_CHALLENGES];
 } place;
 
 #define C "campaign"
@@ -60,7 +64,9 @@ typedef struct place {
 #define D "dread"
 
 static const place places[] = {
-    {"Battledome (DreadZone Station)", 0, 0, -1, "arena: not in v1", {0}, {0}},
+    /* Grist for the Mill / The Big Sleep: their index words are not known (7 black-screens, 2 and 3 leave
+     * the hub as it is): picked at the ship's CHALLENGES page. */
+    {"Battledome (DreadZone Station)", 1, 0, -1, "pick at the ship: CHALLENGES", {0}, {0}, {0}},
     {"Catacrom Four", 2, 7, -1, NULL,
      {"Valley of Heroes", "On the Prowl", "All Aboard the Landstalker", "Rise Up", "Hoverbike Madness",
       "Destruction Derby", "Monuments of Death"},
@@ -74,7 +80,10 @@ static const place places[] = {
       "Infiltrate the Cathedral, Part 2", "Shellshock Returns!", "Fight to the Cathedral",
       "Showdown with Shellshock", "Night Flight", "Inverted Action", "Dark City Arenas"},
      {C, C, C, C, C, C, F, D, D, D}},
-    {"Avenger Tournament", 0, 0, -1, "tournament: not in v1", {0}, {0}},
+    {"Avenger Tournament", 1, 5, -1, "needs the save (OPENRAC_TEST_MENU_SLOT)",
+     {"Manic Speed Demon", "The Tower of Power", "Climb the Tower of Power", "Perfect Chrome Finish",
+      "Close and Personal"},
+     {C, C, F, D, D}, {13, 9, 15, 12, 14}},
     {"Shaar", 6, 7, -1, NULL,
      {"Return to the Deathbowl", "Landstalker Stalkin'", "As the Wrench Turns", "Assault on the Frozen Tundra",
       "Shoot to Kill", "Whack-A-Swarmer", "Robots in a Barrel"},
@@ -83,7 +92,8 @@ static const place places[] = {
      {"Labyrinth of Death", "Node Overload", "Refinery Ambush", "Chains of Villainy", "Swarming the Gauntlet",
       "Scoring with the Blarg"},
      {C, C, C, F, D, D}},
-    {"Crusader Tournament", 0, 0, -1, "tournament: not in v1", {0}, {0}},
+    {"Crusader Tournament", 1, 4, -1, "needs the save (OPENRAC_TEST_MENU_SLOT)",
+     {"Static Deathtrap", "Zombie Attack", "Heavy Metal", "Endzone"}, {C, D, D, D}, {17, 16, 19, 20}},
     {"The Valix Belt", 7, 6, -1, NULL,
      {"Lost and Found", "Space Ace", "Power Up!", "Let the Light Shine Through", "Time Extension!",
       "Your Land is My Land"},
@@ -91,7 +101,8 @@ static const place places[] = {
     {"Planet Torval", 10, 5, -1, NULL,
      {"Hoverbike or Bust", "Seek and Destroy", "The Turn On", "Blast of Fresh Air", "Turret Trouble"},
      {C, C, C, F, D}},
-    {"Vindicator Tournament", 0, 0, -1, "tournament: not in v1", {0}, {0}},
+    {"Vindicator Tournament", 1, 1, -1, "needs the save (OPENRAC_TEST_MENU_SLOT)",
+     {"Murphy's Law"}, {C}, {21}},
     {"Stygia", 11, 4, -1, NULL,
      {"Junking the Jammers", "Energy Collector", "Shields Up!", "Shield Survival"},
      {C, C, C, F}},
@@ -99,7 +110,8 @@ static const place places[] = {
      {"Jail Break", "Total Control", "Leave No Man Behind", "Showdown in Delta Block", "Speed Trap",
       "Spider on a Wire"},
      {C, C, C, F, D, D}},
-    {"Liberator Tournament", 0, 0, -1, "tournament: not in v1", {0}, {0}},
+    {"Liberator Tournament", 1, 1, -1, "needs the save (OPENRAC_TEST_MENU_SLOT)",
+     {"Ace Hardlight Battle"}, {F}, {39}},
     {"Ghost Station", 14, 4, -1, NULL,
      {"The Grinding Chase", "Running the Gauntlet", "Prison Break", "Escape"},
      {C, C, C, F}},
@@ -119,6 +131,9 @@ static int challenge_count(const place* p) {
 }
 
 static int record_of(const place* p, int challenge) {
+    if (p->level == 1) {
+        return p->index[challenge];
+    }
     return p->hidden >= 0 && challenge >= p->hidden ? challenge + 1 : challenge;
 }
 
@@ -153,8 +168,15 @@ static struct {
     uint8_t before[MAX_CHALLENGES];
 } pending;
 
+static int loading_save; /* the pick is made on top of the card's loaded save (after_load) */
+
 static int start(int i, int c) {
     if (c < 0 || c >= challenges(i)) {
+        return 0;
+    }
+    if (places[i].level == 1 && !loading_save && openrac_game_loaded_overlay() == OPENRAC_OVERLAY_EXE) {
+        /* The station from the front end without a save is a new game (the opening, then the hub). */
+        fprintf(stderr, "[info] rac4 test menu: %s needs the save (OPENRAC_TEST_MENU_SLOT)\n", places[i].name);
         return 0;
     }
     const place* p = &places[i];
@@ -174,15 +196,20 @@ static int start(int i, int c) {
     pending.hidden = p->hidden;
     pending.ticks = 0;
     pending.in_level = 0;
+    if (level == 1) {
+        /* The station's records stay the save's; its index word picks the challenge (OG's recipe). */
+        pending.records = 0;
+        fprintf(stderr, "[info] rac4 test menu: %s, \"%s\" (station index %d)\n", p->name, p->names[c], wanted);
+        return 1;
+    }
     for (int r = 0; r < p->records && r < MAX_CHALLENGES; r++) {
         pending.before[r] = block[r * RECORD + 8];
         if (r == p->hidden) {
             continue;
         }
-        /* A later challenge did not start straight in (Kronos's second: level entry still ran record 0),
-         * so for one the planet starts at its first with every challenge available, for Pause >
-         * CHALLENGES (as OPENRAC_RAC4_UNLOCK_CHALLENGES=1). */
-        block[r * RECORD + 8] = (r == wanted || wanted != 0) ? 3 : 1;
+        /* Level entry starts record 0 whatever the records say; the held index word (hold_index) picks
+         * the challenge, and the records list it. */
+        block[r * RECORD + 8] = r == wanted ? 3 : 1;
     }
     block[wanted * RECORD + 9] = 0; /* attempts */
     block[0x300] |= 3;              /* the planet exists and is available */
@@ -203,7 +230,28 @@ static int start(int i, int c) {
         memcpy(G(FRONT_END_EXIT), &one, 4);
         memset(G(SEEN_PICTURES), 0, 4);
     }
-    return wanted == 0 ? 1 : 3;
+    return 1;
+}
+
+/* The level's challenge index word (level 1's 0x0021EBD8, relocated: 0x0021EA58 on the planets),
+ * held at the pick from the program's copy through level entry (OG: retail level entry starts
+ * record 0 unless the word is held), and the outcome word beside it (+4: 1 won, 2 lost). */
+#define INDEX_WORD_L1 0x0021EBD8u
+#define OUTCOME_WORD_L1 0x0021EBDCu
+#define RESULTS_MODE 0x0021DDB4u /* 4: the results screen */
+#define HOLD_TICKS 400
+
+static void hold_index(int overlay) {
+    if (pending.level <= 0 || overlay != pending.level || pending.in_level > HOLD_TICKS) {
+        return;
+    }
+    const int32_t index = pending.record;
+    memcpy(G(openrac_relocate_level_data(1, INDEX_WORD_L1)), &index, 4);
+}
+
+/* program.c, as soon as the next program is copied in (func_001579A0): the index from the start. */
+void rac4_test_menu_program_loaded(void) {
+    hold_index(openrac_game_loaded_overlay());
 }
 
 /* A pick for the game started again after loading the card's slot: made as the front end leaves. */
@@ -242,7 +290,9 @@ void rac4_test_menu_leaving_front_end(void) {
     fprintf(stderr, "[info] rac4 test menu: the loaded save leaves the front end for level %d (pick: level %d)\n",
             (int)current, places[i].level);
     if (c >= 0 && c < challenges(i) && current == places[i].level) {
+        loading_save = 1;
         start(i, c);
+        loading_save = 0;
     }
 }
 
@@ -538,8 +588,46 @@ static void infinite_ammo(int on, int overlay) {
     }
 }
 
+/* OPENRAC_RESULT_FILE=<path>: written once when a challenge is won (outcome word 1) and the results
+ * screen shows (mode 4); never on CHALLENGE FAILED (outcome 2). */
+static void result_file(int overlay) {
+    static int done = 0, logged = 0;
+    static long ticks = 0;
+    ++ticks;
+    const char* path = openrac_env_string("OPENRAC_RESULT_FILE");
+    if (done || path == NULL || path[0] == '\0' || overlay < 1 || overlay > 75) {
+        return;
+    }
+    const gaddr outcome_at = openrac_relocate_level_data(1, OUTCOME_WORD_L1);
+    const int32_t outcome = word_at(outcome_at), mode = word_at(RESULTS_MODE);
+    if (!logged) {
+        logged = 1;
+        fprintf(stderr, "[info] rac4 test menu: OPENRAC_RESULT_FILE watches outcome 0x%08x on level %d\n",
+                (unsigned)outcome_at, overlay);
+    }
+    if (outcome != 1 || mode != 4) {
+        return;
+    }
+    done = 1;
+    const int32_t index = word_at(openrac_relocate_level_data(1, INDEX_WORD_L1));
+    char when[32] = "";
+    const time_t now = time(NULL);
+    strftime(when, sizeof when, "%Y-%m-%dT%H:%M:%S", localtime(&now));
+    FILE* f = fopen(path, "w");
+    if (f == NULL) {
+        fprintf(stderr, "[info] rac4 test menu: cannot write OPENRAC_RESULT_FILE %s\n", path);
+        return;
+    }
+    fprintf(f, "{\"result\": \"won\", \"level\": %d, \"challenge_index\": %d, \"tick\": %ld, \"time\": \"%s\"}\n",
+            overlay, (int)index, ticks, when);
+    fclose(f);
+    fprintf(stderr, "[info] rac4 test menu: challenge won (level %d, index %d): wrote %s\n", overlay, (int)index, path);
+}
+
 static void tick(int god, int ammo) {
     const int overlay = openrac_game_loaded_overlay();
+    hold_index(overlay);
+    result_file(overlay);
     rac4_test_menu_front_end_probe();
     if (pending.level > 0) {
         ++pending.ticks;
@@ -547,7 +635,8 @@ static void tick(int god, int ammo) {
             ++pending.in_level;
         }
         uint8_t* block = block_of(pending.level);
-        const int running = overlay == pending.level && (block[pending.record * RECORD + 8] & 4) != 0;
+        const int running = overlay == pending.level && pending.records > 0
+                            && (block[pending.record * RECORD + 8] & 4) != 0;
         /* Some challenges (Kronos's Introducing Shellshock) wait at a briefing for Cross before their
          * record turns active: after 2400 ticks on the level the others are listed anyway. */
         if (running || pending.in_level > 2400 || pending.ticks > 20000) {
@@ -597,7 +686,9 @@ static const openrac_test_menu_game game = {
 void rac4_test_menu_install(void) {
     const char* v = openrac_env_string("OPENRAC_TEST_MENU");
     const char* kill_env = openrac_env_string("OPENRAC_TEST_KILL_ALL");
-    if ((v != NULL && v[0] == '1') || (kill_env != NULL && kill_env[0] != '\0')) {
+    const char* result_env = openrac_env_string("OPENRAC_RESULT_FILE");
+    if ((v != NULL && v[0] == '1') || (kill_env != NULL && kill_env[0] != '\0')
+        || (result_env != NULL && result_env[0] != '\0')) {
         openrac_game_test_menu = &game;
         fprintf(stderr, "[info] rac4 test menu: on (press L or Select+R1 in game)\n");
     }

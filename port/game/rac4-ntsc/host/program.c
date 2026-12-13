@@ -104,6 +104,7 @@ static int hero(float position[3], float rotation[3], int32_t* state) {
 void rac4_test_menu_install(void);           /* host/test_menu.c: OPENRAC_TEST_MENU=1 */
 void rac4_test_menu_front_end_probe(void);    /* host/test_menu.c */
 void rac4_test_menu_leaving_front_end(void);  /* host/test_menu.c */
+void rac4_test_menu_program_loaded(void);     /* host/test_menu.c */
 
 void rac4_install_front_end(void) {
     openrac_game_front_end = &front_end;
@@ -169,6 +170,7 @@ int func_001579A0(void) {
     const int entry = func_001579A0__game();
     const int level = word(CURRENT_LEVEL);
     loaded_overlay = level >= 0 && level < LEVELS ? level : OPENRAC_OVERLAY_EXE;
+    rac4_test_menu_program_loaded(); /* a test-menu pick's challenge index, from the program's start */
     fprintf(
         stderr,
         "[info] rac4: next program: level %d (next word %d), entry 0x%08x\n",

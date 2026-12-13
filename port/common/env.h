@@ -244,6 +244,7 @@ enum class Var : std::uint16_t {
     TestMenuKeys,
     TestMenuNopause,
     TestMenuSlot,
+    ResultFile,
     TestMenuStart,
     TileBased,
     TimeScale,
