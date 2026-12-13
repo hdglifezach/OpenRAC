@@ -252,6 +252,8 @@ int main(void) {
     snprintf(card, sizeof card, "%s", at("SCUS_972.68"));
     openrac_game_card_dir = card;
     CHECK(openrac_lib_sceMcGetInfo(0, 0, 0, 0, 0) == 0);
+    CHECK(result(MC_GET_INFO) == MC_CHANGED);
+    CHECK(openrac_lib_sceMcGetInfo(0, 0, 0, 0, 0) == 0);
     CHECK(result(MC_GET_INFO) == MC_OK);
 
     /* The card's root: its own folder, then the other cards' save folders; nothing from a folder

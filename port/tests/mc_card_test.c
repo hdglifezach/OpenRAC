@@ -118,7 +118,10 @@ int main(void) {
     }
     openrac_game_card_dir = card;
 
-    /* The game's folder and its files, as Going Commando makes them on a new card. */
+    /* The game's folder and its files, as Going Commando makes them on a new card:
+     * first sceMcGetInfo sees MC_CHANGED (-1), subsequent calls see MC_OK (0). */
+    CHECK(openrac_lib_sceMcGetInfo(0, 0, 0, 0, 0) == 0);
+    CHECK(result(MC_GET_INFO) == -1);
     CHECK(openrac_lib_sceMcGetInfo(0, 0, 0, 0, 0) == 0);
     CHECK(result(MC_GET_INFO) == 0);
     CHECK(openrac_lib_sceMcMkdir(0, 0, name("/BASCUS-97268RATCHET")) == 0);

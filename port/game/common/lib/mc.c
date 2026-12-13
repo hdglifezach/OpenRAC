@@ -74,6 +74,7 @@ enum {
 
 /* Results. */
 #define MC_OK 0
+#define MC_CHANGED (-1)
 #define MC_NO_CARD (-10)
 #define MC_NOT_FOUND (-4)
 #define MC_EXISTS (-4)
@@ -379,16 +380,39 @@ static int card_present(int port) {
     return stat(path, &st) == 0;
 }
 
+/* Track whether each port's currently inserted card has been seen by sceMcGetInfo yet,
+ * so the first check returns MC_CHANGED (-1) like PS2 libmc (initializing slot tables to -1). */
+static int card_seen[2];
+static char card_seen_dir[2][1024];
+
 /* sceMcInit */
 int openrac_lib_sceMcInit(void) {
+    card_seen[0] = 0;
+    card_seen[1] = 0;
+    card_seen_dir[0][0] = 0;
+    card_seen_dir[1][0] = 0;
     return 0;
 }
 
 /* sceMcGetInfo(port, slot, type, free, format): a formatted 8 MB card. */
 int openrac_lib_sceMcGetInfo(int port, int slot, gaddr type, gaddr free_clusters, gaddr format) {
+    char path[1024];
+    int result = MC_OK;
     (void)slot;
     if (!card_present(port)) {
+        if (port == 0 || port == 1) {
+            card_seen[port] = 0;
+            card_seen_dir[port][0] = 0;
+        }
         return finish(MC_GET_INFO, MC_NO_CARD);
+    }
+    if (port == 0 || port == 1) {
+        if (card_path(port, "/", path, sizeof path) &&
+            (!card_seen[port] || strcmp(card_seen_dir[port], path) != 0)) {
+            card_seen[port] = 1;
+            snprintf(card_seen_dir[port], sizeof card_seen_dir[port], "%s", path);
+            result = MC_CHANGED;
+        }
     }
     if (type != 0) {
         GREF(int, type) = 2; /* a PS2 memory card */
@@ -399,7 +423,7 @@ int openrac_lib_sceMcGetInfo(int port, int slot, gaddr type, gaddr free_clusters
     if (format != 0) {
         GREF(int, format) = 1;
     }
-    return finish(MC_GET_INFO, MC_OK);
+    return finish(MC_GET_INFO, result);
 }
 
 /* ---- Files ---- */
@@ -1176,12 +1200,26 @@ int openrac_lib_sceMcDelete(int port, int slot, gaddr name) {
 /* sceMcFormat, sceMcUnformat: a folder is always formatted. */
 int openrac_lib_sceMcFormat(int port, int slot) {
     (void)slot;
-    return finish(MC_FORMAT, card_present(port) ? MC_OK : MC_NO_CARD);
+    if (!card_present(port)) {
+        return finish(MC_FORMAT, MC_NO_CARD);
+    }
+    if (port == 0 || port == 1) {
+        card_seen[port] = 0;
+        card_seen_dir[port][0] = 0;
+    }
+    return finish(MC_FORMAT, MC_OK);
 }
 
 int openrac_lib_sceMcUnformat(int port, int slot) {
     (void)slot;
-    return finish(MC_UNFORMAT, card_present(port) ? MC_OK : MC_NO_CARD);
+    if (!card_present(port)) {
+        return finish(MC_UNFORMAT, MC_NO_CARD);
+    }
+    if (port == 0 || port == 1) {
+        card_seen[port] = 0;
+        card_seen_dir[port][0] = 0;
+    }
+    return finish(MC_UNFORMAT, MC_OK);
 }
 
 /* ---- Directories ---- */
