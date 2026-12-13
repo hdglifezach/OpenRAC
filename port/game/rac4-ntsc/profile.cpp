@@ -131,6 +131,31 @@ int drawn_class(
     return drawn > 0 && drawn != class_id ? drawn : -1;
 }
 
+// His armour: the player's class (9207) holds only his skeleton, and the game loads the armour he
+// wears over it (func_00461990: its mesh and pictures from the armour WAD's row, into the buffer the
+// slot names), then points his class data (+0x24) at the buffer. The skins menu's preview loads the
+// armour under the cursor the same way. A slot is the armour's number and its buffer's address;
+// slot 0 is the player's (0x01E7B000), slot 1 the second func_00461990 fills. The export has armour 0
+// as his class and the others as classes of their own (extractor/level.py, ARMOR_LOOK_CLASSES), as
+// Going Commando's looks (game/rac2/profile.cpp's hero_class). It draws the armour the game loaded,
+// not the one equipped (the byte at 0x00171B52), which the menu changes only on a select.
+constexpr int kArmorClass = 9207;
+constexpr int kArmorLookClasses = 6000;
+constexpr int kArmors = 17;  // the rows the disc fills (extractor/wads.py ARMORS has the table's 20)
+constexpr std::array<std::uint32_t, 2> kArmorSlots = {0x001DFC60u, 0x001DFC80u};
+constexpr std::uint32_t kArmorSlotBuffer = 0x04u;
+
+int armor_class(std::span<const std::uint8_t> ram, std::uint32_t m) {
+    const std::uint32_t data = at<std::uint32_t>(ram, m + kMobyClassData);
+    for (const std::uint32_t slot : kArmorSlots) {
+        if (data != 0 && at<std::uint32_t>(ram, slot + kArmorSlotBuffer) == data) {
+            const auto armor = at<std::int32_t>(ram, slot);
+            return armor > 0 && armor < kArmors ? kArmorLookClasses + armor : -1;
+        }
+    }
+    return -1;
+}
+
 std::optional<host::LiveMoby> read_live_moby(
     std::span<const std::uint8_t> ram, std::uint32_t m, const ClassTables& tables
 ) {
@@ -147,6 +172,11 @@ std::optional<host::LiveMoby> read_live_moby(
     live.class_id = at<std::int16_t>(ram, m + kMobyClass);
     if (live.class_id != 0) {
         live.model_class = drawn_class(ram, m, live.class_id, tables);
+    }
+    if ((live.model_class > 0 ? live.model_class : live.class_id) == kArmorClass) {
+        if (const int look = armor_class(ram, m); look > 0) {
+            live.model_class = look;
+        }
     }
     live.occlusion = at<std::uint16_t>(ram, m + kMobyOcclusion);
     live.world_sphere = moby_sphere(ram, m);

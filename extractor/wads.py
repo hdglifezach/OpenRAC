@@ -38,6 +38,7 @@ ROOT_SECTORS = 16
 TOC_LIMIT = 0x200000
 MAX_LEVELS = 100
 ITEM_BANKS = 48
+ARMORS = 20                 # Deadlocked: the armour WAD header's rows (the disc fills 0 to 16), then its picture packs
 SHIP_BODIES = 0x48d8
 SHIP_PAINTS = 0x48f0        # Going Commando
 SHIP_PAINT_COUNT = 18       # the pairs there: the Ship Shack's paint jobs (0x152C30 holds the loaded one)
@@ -292,7 +293,7 @@ class WadDisc:
         at = self.version.armor_header
         if not at or unpack("<i", self.toc, at)[0] != 0x228:
             return None
-        if not 0 <= number < (0x228 - 8) // 16:
+        if not 0 <= number < ARMORS:
             return None
         base, = unpack("<i", self.toc, at + 4)
         mesh, mesh_sectors, textures, texture_sectors = unpack("<4i", self.toc, at + 8 + number * 16)

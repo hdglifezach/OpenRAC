@@ -12,6 +12,7 @@ import struct
 from disc import LEVEL_HEADER_SIZE, SECTOR, Disc
 from formats import FormatError, Texture, overlay_sections, span, unpack, wad
 import games
+import wads
 
 # The level data header: eleven (offset, size) pairs, names from Wrench's
 # RacLevelDataHeader. The first feeds ParseBin through D_0015EF4C.
@@ -49,6 +50,14 @@ MISSION_TEXTURES = 4000
 # and the places of that armour's pictures.
 ARMOR_CLASS = 9207
 ARMOR_TEXTURES = 9000
+# His other armours and skins (the pause menu's SKINS, the byte at 0x00171B52: 1 Avenger, 2 Crusader,
+# 3 Vindicator, 4 Liberator, 5 Alpha Clank ... 14 Venus; the table has 17), each as a class of its own,
+# ARMOR_LOOK_CLASSES + its number, for the port to draw the one the game loaded (rac4-ntsc/profile.cpp),
+# as Going Commando's looks (moby_class.HERO_LOOK_CLASSES). The pictures of armour NUMBER take
+# ARMOR_LOOK_STRIDE places from ARMOR_LOOK_TEXTURES + NUMBER * ARMOR_LOOK_STRIDE.
+ARMOR_LOOK_CLASSES = 6000
+ARMOR_LOOK_TEXTURES = 9200
+ARMOR_LOOK_STRIDE = 16
 # The places of the pictures of Deadlocked's bot skin, which its bots (a class entry's word +8 = 1,
 # games.Format.bot_skins) wear (wads.WadDisc.bot_skin).
 BOT_TEXTURES = 9100
@@ -360,6 +369,8 @@ def load_wad_level(source, entry: dict) -> Level:
         mission_classes(level, source.mission_class_lumps(entry))
     if version.armor_header and ARMOR_CLASS in {unpack("<i", e, 4)[0] for e in level.table(0x18, 32)}:
         armor_class(level, source.armor(0))
+        for number in range(1, wads.ARMORS):
+            armor_class(level, source.armor(number), number)
     return level
 
 
@@ -489,20 +500,24 @@ def pif_textures(level: Level, lump: bytes, pictures: int, place: int) -> list[i
     return keys
 
 
-def armor_class(level: Level, armor: tuple[bytes, bytes] | None) -> None:
+def armor_class(level: Level, armor: tuple[bytes, bytes] | None, number: int = 0) -> None:
     """Deadlocked's player (ARMOR_CLASS) is in the level's class table without a mesh: the game
-    loads armour 0 (wads.WadDisc.armor) and points his class at it. Its mesh is a moby class,
-    stored whole, and its pictures a table as a mission class's."""
+    loads the armour he wears (wads.WadDisc.armor; func_00461990, armour 0 in the story until he
+    picks another) and points his class at it. Its mesh is a moby class, stored whole, and its
+    pictures a table as a mission class's. Armour 0 fills his class; armour NUMBER past it goes out
+    as class ARMOR_LOOK_CLASSES + NUMBER."""
     if armor is None:
         return
     mesh, pictures = armor
-    keys = pif_textures(level, pictures, 0, ARMOR_TEXTURES)
+    class_id = ARMOR_CLASS if number == 0 else ARMOR_LOOK_CLASSES + number
+    place = ARMOR_TEXTURES if number == 0 else ARMOR_LOOK_TEXTURES + number * ARMOR_LOOK_STRIDE
+    keys = pif_textures(level, pictures, 0, place)
     if not keys:
-        level.problems.append(f"armour class {ARMOR_CLASS}: pictures not read")
+        level.problems.append(f"armour {number} (class {class_id}): pictures not read")
         keys = [255]
     for key in keys:
         armor_team_palette(level, mesh, key)
-    level.scene_classes[ARMOR_CLASS] = (mesh, keys + [keys[-1]] * (16 - len(keys)))
+    level.scene_classes[class_id] = (mesh, keys + [keys[-1]] * (16 - len(keys)))
 
 
 def bot_skin(level: Level, source) -> None:

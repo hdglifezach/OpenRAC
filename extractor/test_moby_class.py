@@ -8,7 +8,9 @@ from formats import FormatError
 import games
 from gltf import Gltf
 from mesh import Mesh
-from level import BOT_TEXTURES, BOUND_STRIDE, CLANK_TEXTURE, SCENE_TEXTURES, SHIP_TEXTURE, bot_skin, bound_slots, scene_classes
+from level import (ARMOR_CLASS, ARMOR_LOOK_CLASSES, ARMOR_LOOK_STRIDE, ARMOR_LOOK_TEXTURES, ARMOR_TEXTURES, BOT_TEXTURES,
+                   BOUND_STRIDE, CLANK_TEXTURE, SCENE_TEXTURES, SHIP_TEXTURE, armor_class, bot_skin, bound_slots,
+                   scene_classes)
 from moby_class import BANGLE_CLASSES, UNTEXTURED, bangle_classes, bangles, moby_class, moby_classes
 from glb_check import attribute, read_glb
 
@@ -339,6 +341,26 @@ class BoundPicturesTest(unittest.TestCase):
         self.assertIsNone(bound_slots(level, 0))
         self.assertIsNone(bound_slots(level, 4))
         self.assertIsNone(bound_slots(level, 2))
+
+
+class ArmorLookTest(unittest.TestCase):
+    """Deadlocked's armours and skins: armour 0 fills his class (9207), each other a class of its own."""
+
+    def test_each_armour_is_a_class_with_its_own_pictures(self):
+        level = type("Level", (), {"textures": {}, "problems": [], "scene_classes": {}})()
+        armor_class(level, (b"mesh0", BoundPicturesTest.pack(2)))
+        armor_class(level, (b"mesh4", BoundPicturesTest.pack(2)), 4)
+        armor_class(level, None, 5)
+        self.assertEqual(level.problems, [])
+        self.assertEqual(sorted(level.scene_classes), [ARMOR_LOOK_CLASSES + 4, ARMOR_CLASS])
+        self.assertEqual(level.scene_classes[ARMOR_CLASS], (b"mesh0", [ARMOR_TEXTURES, ARMOR_TEXTURES + 1]
+                                                             + [ARMOR_TEXTURES + 1] * 14))
+        first = ARMOR_LOOK_TEXTURES + 4 * ARMOR_LOOK_STRIDE
+        self.assertEqual(level.scene_classes[ARMOR_LOOK_CLASSES + 4], (b"mesh4", [first, first + 1] + [first + 1] * 14))
+        self.assertIn(("moby", first + 1), level.textures)
+
+    def test_the_looks_pictures_stay_clear_of_the_bound_packs(self):
+        self.assertGreater(ARMOR_LOOK_TEXTURES + ARMOR_LOOK_STRIDE, BOT_TEXTURES + 3 * BOUND_STRIDE)
 
 
 if __name__ == "__main__":
