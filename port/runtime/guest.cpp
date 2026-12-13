@@ -3444,12 +3444,96 @@ namespace {
 
 // Which lui each register's upper half came from, as a function's code runs straight through: a
 // register move (addu, daddu or or with $zero) carries it along, and any other write forgets it.
+// Code that only a forward branch reaches (right after a jump and its delay slot) starts from what
+// the branches into it held after their delay slots: rac4's func_L00_005FE868 (class lookup) sets
+// $v1's upper half for the taken path in a bne's delay slot and again on the fall-through, which
+// ends in jr; level 15's copy has 0x27 and 0x26 there, and straight through, the taken path's
+// table read level 15's 0x25AAD0 instead of 0x26AAD0.
 struct UpperHalves {
+    struct Regs {
+        std::uint32_t at[32] = {};
+        bool set[32] = {};
+    };
+
     std::uint32_t at[32] = {};
     bool set[32] = {};
+    std::map<std::uint32_t, Regs> into;    // What forward branches held at their targets' words.
+    std::uint32_t branch_target = 0;       // The target word of the branch whose delay slot is next.
+    bool in_delay = false;                 // The next word is a branch's delay slot.
+    bool jump_delay = false;               // ... and that branch (or jump) never falls through.
 
     // Notes what instruction `w`, the `i`th word of the code, does to the registers.
     void step(std::uint32_t w, std::uint32_t i) {
+        const bool delay_slot = in_delay;
+        const bool ends_jump = jump_delay;
+        const std::uint32_t target = branch_target;
+
+        in_delay = false;
+        jump_delay = false;
+        step_registers(w, i);
+
+        // The branch's delay slot is done: what it holds goes to the branch's target.
+        if (delay_slot && target > i) {
+            Regs& r = into[target];
+            const bool first = !seen(target);
+
+            for (int k = 0; k < 32; ++k) {
+                // A register the branches into the target disagree on is not known there.
+                if (first) {
+                    r.at[k] = at[k];
+                    r.set[k] = set[k];
+                } else if (r.set[k] && (!set[k] || r.at[k] != at[k])) {
+                    r.set[k] = false;
+                }
+            }
+            noted.push_back(target);
+        }
+
+        // After a jump's delay slot, the next word is reached only by branches: it starts from what
+        // they held (the registers they agree on; the others keep the straight-through answer).
+        if (delay_slot && ends_jump) {
+            if (auto t = into.find(i + 1); t != into.end()) {
+                for (int k = 0; k < 32; ++k) {
+                    if (t->second.set[k]) {
+                        at[k] = t->second.at[k];
+                        set[k] = true;
+                    }
+                }
+            }
+        }
+
+        // A branch or jump at this word: its delay slot is next.
+        const std::uint32_t op = w >> 26;
+        const std::uint32_t rs = (w >> 21) & 31;
+        const std::uint32_t rt = (w >> 16) & 31;
+        const auto offset = static_cast<std::int32_t>(static_cast<std::int16_t>(w & 0xFFFFu));
+        const bool branch = (op >= 0x04 && op <= 0x07) || (op >= 0x14 && op <= 0x17)
+                            || (op == 0x01 && (rt <= 0x03 || (rt >= 0x10 && rt <= 0x13)));
+
+        if (branch) {
+            in_delay = true;
+            branch_target = static_cast<std::uint32_t>(static_cast<std::int32_t>(i) + 1 + offset);
+            jump_delay = (op == 0x04 && rs == 0 && rt == 0);  // b (beq $zero, $zero)
+        } else if (op == 0x02 || (op == 0x00 && (w & 0x3F) == 0x08)) {
+            in_delay = true;   // j, jr: no target in the code to note
+            branch_target = 0;
+            jump_delay = true;
+        }
+    }
+
+  private:
+    std::vector<std::uint32_t> noted;  // Targets noted so far (a Regs of zeros is a real state).
+
+    bool seen(std::uint32_t target) const {
+        for (std::uint32_t t : noted) {
+            if (t == target) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void step_registers(std::uint32_t w, std::uint32_t i) {
         const std::uint32_t op = w >> 26;
         const std::uint32_t rs = (w >> 21) & 31;
         const std::uint32_t rt = (w >> 16) & 31;
