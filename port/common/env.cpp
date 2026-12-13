@@ -345,7 +345,7 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
      "FRAME:MASK:FRAMES[:LX:LY[:RX:RY]],...: pad buttons on port 0 by script"},
     {Var::Press2, "OPENRAC_PRESS2",
      Kind::Text, Truth::NotAFlag, "none",
-     "FRAME:MASK:FRAMES,...: pad buttons on port 1 by script (a second local player)"},
+     "FRAME:MASK:FRAMES[:LX:LY[:RX:RY]],...: pad buttons (and sticks) on port 1 by script (a second local player)"},
     {Var::ProbeBacklight, "OPENRAC_PROBE_BACKLIGHT",
      Kind::Flag, Truth::One, "off",
      "the original back-light factors added to the probe GI's direct lighting"},
