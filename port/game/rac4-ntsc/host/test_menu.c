@@ -551,8 +551,48 @@ static void track(gaddr m, int16_t cls) {
     }
 }
 
-/* One lethal hit of Ratchet's on the moby, through the game's mobyCollDamageDirect. */
+/* The EMP shield of the stalker turrets (base class 10018 with its head class 8428: Catacrom's Valley of
+ * Heroes, the Control Level's generator turrets, the Battledome dome). The base's update
+ * (func_L01_004FE788) asks func_L01_004FDCE0 whether the shield is up: the base's pvars +0x254 name its
+ * head (class 0x20EC), the base's pvars +0x281 is set (it has a shield), the head's pvars +0x1F3 is 0
+ * (not EMP'd) and the base's pvars +0x76 is 0. While that holds, the base takes no damage, however
+ * big (box runs e_cw*, 2026-12-13: HP 550 through kill alls of 1e9 and more). In the game the bots'
+ * EMP is what drops it; kill all puts the head into that EMP'd mark (+0x1F3 = 1) before its hit, and
+ * the turret then dies through the game's own damage path (box run e_poke: base and head state 253). */
+#define TURRET_HEAD_CLASS 0x20EC
+#define TURRET_HEAD 0x254u
+#define TURRET_SHIELDED 0x281u
+#define TURRET_HEAD_EMPD 0x1F3u
+
+static void emp_turret(gaddr m) {
+    const gaddr pv = (gaddr)word_at(m + MOBY_PVARS);
+    if (pv < 0x00100000u || pv >= KILL_RAM_END - 0x300u || *(uint8_t*)G(pv + TURRET_SHIELDED) == 0) {
+        return;
+    }
+    const gaddr head = (gaddr)word_at(pv + TURRET_HEAD);
+    if (head < 0x00100000u || head >= KILL_RAM_END - MOBY_SIZE) {
+        return;
+    }
+    int16_t cls;
+    memcpy(&cls, G(head + MOBY_CLASS), 2);
+    const gaddr head_pv = (gaddr)word_at(head + MOBY_PVARS);
+    if (cls != TURRET_HEAD_CLASS || head_pv < 0x00100000u || head_pv >= KILL_RAM_END - 0x300u
+        || *(uint8_t*)G(head_pv + TURRET_HEAD_EMPD) != 0) {
+        return;
+    }
+    *(uint8_t*)G(head_pv + TURRET_HEAD_EMPD) = 1;
+    static int logged;
+    if (logged < 8) {
+        ++logged;
+        fprintf(stderr, "[info] rac4 test menu: kill all EMPs the shielded turret 0x%08x (head 0x%08x)\n", (unsigned)m,
+                (unsigned)head);
+    }
+}
+
+/* One lethal hit of Ratchet's on the moby, through the game's mobyCollDamageDirect (a shielded turret
+ * EMP'd first). */
 static void hit_moby(gaddr m, gaddr direct) {
+    emp_turret(m);
     const uint64_t ints[8] = {m, kill.in, 0, 0, 0, 0, 0, 0};
     const float floats[8] = {0};
     float result = 0.0f;
