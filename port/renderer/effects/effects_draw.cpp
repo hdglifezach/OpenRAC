@@ -147,6 +147,12 @@ void EffectRenderer::draw_prepared(
         bool frame_copy = false;
         // A pair run's second texture (PreparedEffects::quad_pairs; tbp is then its first), or 0.
         std::uint32_t pair = 0;
+        // True when an alpha-only strip (ALPHA 0x6A) stores full 0..255 GS alpha in 0..1 for a
+        // following shader-blended DestinationAlpha strip (e.g. ALPHA 0x51).
+        bool full_range_alpha = false;
+        // Snapshot texture and packed GS ALPHA fields for shader-side DestinationAlpha blends.
+        unsigned dst_blend_snap = 0;
+        int dst_blend_mode = 0;
         // A native quad (EffectQuad::native): its state and its image's pool texture (0 none)
         // instead of the words above, which stay 0.
         bool native = false;
@@ -211,9 +217,10 @@ void EffectRenderer::draw_prepared(
                                                : alpha_test_from_gs(gs::Test::decode(set->test));
             const std::uint8_t writes = set->native ? set->material.colour_writes : kWriteColour;
 
-            // The untextured shader keeps the alpha test in its source too (it is not built with
-            // EffectStaticControls): a native untextured quad's test runs there.
+            // The untextured and dst-blend shaders keep the alpha test in their source too (they
+            // are not built with EffectStaticControls).
             const bool tested = m_active_shader == &m_test_shader
+                                || m_active_shader == &m_dst_blend_shader
                                 || (set->native && m_active_shader == &m_untextured_shader);
             const EffectPasses passes = effect_passes(test, set->z_write, writes, tested);
 
@@ -260,12 +267,18 @@ void EffectRenderer::draw_prepared(
         if (quads_declared || (has_colour_pass && enhanced_rendering_available())) {
             draw_batch_with_alpha_test();
         } else {
-            RasterTexture texture{m_applied.offscreen};
+            RasterTexture textures[2]{RasterTexture{m_applied.offscreen}, RasterTexture{}};
+            std::size_t texture_count = 1;
 
             // The batch's own pool texture when it has one; else the offscreen panel stays bound.
             if (m_applied.texture && m_applied.texture != kOffscreenHandle) {
                 const auto [name, mips] = state.textures.prepare_draw_texture(m_applied.texture);
-                texture = {name, mips};
+                textures[0] = {name, mips};
+            }
+
+            // A shader-side DestinationAlpha blend also reads the target snapshot on tex_T2.
+            if (set && set->dst_blend_snap != 0) {
+                textures[texture_count++] = {set->dst_blend_snap, 1, "effect dst blend copy"};
             }
 
             const RasterBuffer geometry[]{
@@ -283,7 +296,7 @@ void EffectRenderer::draw_prepared(
             raster_pass(
                 name(),
                 reads.target,
-                {buffers, {&texture, 1}, attachments, m_material != nullptr},
+                {buffers, {textures, texture_count}, attachments, m_material != nullptr},
                 std::cref(draw_batch_with_alpha_test)
             );
         }
@@ -339,8 +352,21 @@ void EffectRenderer::draw_prepared(
                                wanted.frame_copy ? std::optional{reads.frame_copy} : std::nullopt
                            );
 
-                // A pair run binds its second texture; any other state clears the pair unit.
-                if (drawable && wanted.pair != 0) {
+                // A pair run binds its second texture; a shader-side DestinationAlpha blend binds
+                // the target snapshot on kPairUnit and runs unblended; any other state clears it.
+                if (drawable && wanted.dst_blend_snap != 0) {
+                    glDisable(GL_BLEND);
+                    glActiveTexture(GL_TEXTURE0 + kPairUnit);
+                    glBindTexture(GL_TEXTURE_2D, wanted.dst_blend_snap);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                    glActiveTexture(GL_TEXTURE0);
+                    pair_bound = true;
+                    glUniform1i(m_dst_blend_mode, wanted.dst_blend_mode);
+                    m_applied.alpha_bits = ~0ull;
+                } else if (drawable && wanted.pair != 0) {
                     bind_pair_texture(
                         state, wanted.tex0, wanted.tex1, wanted.clamp, wanted.pair, wanted.cbp
                     );
@@ -348,10 +374,16 @@ void EffectRenderer::draw_prepared(
                 } else if (pair_bound) {
                     unbind_pair();
                 }
+
+                // Store full 0..255 GS alpha in 0..1 when a following ALPHA 0x51 strip reads it.
+                if (drawable && wanted.full_range_alpha) {
+                    glUniform1i(m_source_scale, 6);
+                    m_applied.alpha_bits = ~0ull;
+                }
             }
 
             // Material bindings precede the shared descriptor read declaration.
-            if (m_material) {
+            if (m_material && m_active_shader != &m_dst_blend_shader) {
                 // Plain variants retain the original surface-zero material behavior.
                 if (m_active_shader == &m_quad_shader
                     || (m_active_shader == &m_test_shader && m_test_plain)) {
@@ -426,8 +458,36 @@ void EffectRenderer::draw_prepared(
     unsigned plain_strips = 0, strip_switches = 0;
     std::size_t strip_index = 0;
 
+    // Pair alpha-only mask strips (ALPHA 0x6A) with immediately following shader-blended
+    // DestinationAlpha strips (ALPHA 0x51) so Ad in 0..255 is not clamped at 0x80 by RGBA8.
+    std::vector<bool> strip_full_alpha(input.strips.size(), false);
+    std::vector<bool> strip_dst_full_alpha(input.strips.size(), false);
+
+    if (m_part != EffectPart::Opaque && m_dst_blend_shader.id() != 0) {
+        std::optional<std::size_t> prev_drawn;
+
+        for (std::size_t idx = 0; idx < input.strips.size(); ++idx) {
+            const EffectStrip& s = input.strips[idx];
+
+            if (s.count < 3
+                || static_cast<std::size_t>(s.first) + s.count > input.strip_vertices.size()
+                || !draws(s, input)) {
+                continue;
+            }
+
+            if (dst_alpha_shader_blend(s) && prev_drawn
+                && alpha_only_strip(input.strips[*prev_drawn])) {
+                strip_full_alpha[*prev_drawn] = true;
+                strip_dst_full_alpha[idx] = true;
+            }
+
+            prev_drawn = idx;
+        }
+    }
+
     // Accepted strips retain authored draw and texture-upload order.
-    for (const EffectStrip& strip : input.strips) {
+    for (std::size_t raw_index = 0; raw_index < input.strips.size(); ++raw_index) {
+        const EffectStrip& strip = input.strips[raw_index];
         // A strip under three vertices, past the vertex list or not for this part is skipped.
         if (strip.count < 3
             || static_cast<std::size_t>(strip.first) + strip.count > input.strip_vertices.size()
@@ -477,10 +537,25 @@ void EffectRenderer::draw_prepared(
             continue;
         }
 
-        const bool plain_strip = !mesh && strip.surface == 0 && !strip.uv_motion.enabled
-                                 && m_quad_shader.id() && m_material->plain_strips_supported()
+        const bool dst_blend = !mesh && m_part != EffectPart::Opaque
+                               && m_dst_blend_shader.id() != 0 && dst_alpha_shader_blend(strip);
+
+        // A shader-side DestinationAlpha blend must snapshot the target after all earlier draws.
+        unsigned dst_snap = 0;
+
+        if (dst_blend) {
+            flush();
+            set.reset();
+            dst_snap = snapshot_colour(m_dst_blend_copy, reads.target);
+        }
+
+        const bool use_dst_blend = dst_blend && dst_snap != 0;
+        const bool plain_strip = !mesh && !use_dst_blend && strip.surface == 0
+                                 && !strip.uv_motion.enabled && m_quad_shader.id()
+                                 && m_material->plain_strips_supported()
                                  && render_opt::enabled(render_opt::Opt::EffectStripShader);
-        auto& wanted_shader = plain_strip ? m_quad_shader : m_shader;
+        auto& wanted_shader =
+            use_dst_blend ? m_dst_blend_shader : (plain_strip ? m_quad_shader : m_shader);
 
         // Shader changes flush the current batch before switching uniforms.
         if (m_active_shader != &wanted_shader) {
@@ -576,9 +651,27 @@ void EffectRenderer::draw_prepared(
         }
 
         wanted.frame_copy = strip.frame_copy;
+        wanted.full_range_alpha = strip_full_alpha[raw_index];
+
+        if (use_dst_blend) {
+            const gs::Alpha a = gs::Alpha::decode(strip.alpha);
+
+            wanted.dst_blend_snap = dst_snap;
+            wanted.dst_blend_mode = static_cast<int>(a.a) | (static_cast<int>(a.b) << 2)
+                                    | (static_cast<int>(a.d) << 4)
+                                    | (strip_dst_full_alpha[raw_index] ? 64 : 0);
+        }
+
         // A frame-copy strip without the pass's snapshot is left out, not drawn from the chip's
         // copy or a placeholder (the black boxes under the dropship's thrusters).
         add(wanted, at, count, strip.frame_copy);
+
+        // Flush immediately so a subsequent strip never reuses this strip's snapshot.
+        if (use_dst_blend) {
+            flush();
+            set.reset();
+        }
+
         at += count;
     }
 

@@ -37,8 +37,11 @@ void EffectRenderer::record_colour(
     const std::shared_ptr<const PreparedEffects>& prepared
 ) {
     // Known providers retain simulation and geometry setup outside this snapshot/draw scope.
+    // A pass that takes mid-pass snapshots for shader-side DestinationAlpha blends (ALPHA 0x51)
+    // runs per-batch raster passes so snapshots happen cleanly outside any active colour pass.
     const bool shared = surface_chain_enabled() && colour_graph_enabled()
-                        && (!m_material || m_material->prepares_colour_chain());
+                        && (!m_material || m_material->prepares_colour_chain())
+                        && !draws_dst_alpha_blend(input);
     // The enclosing render call owns draw metadata and frame state through synchronous execution.
     const auto record = [this, &input, &state, prepared, shared] {
         EffectDrawInputs draw_inputs{state.target, {}, 0};

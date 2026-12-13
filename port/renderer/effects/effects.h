@@ -74,6 +74,13 @@ std::array<float, 2> frame_copy_st(float s, float t, float picture_scale_x);
 // Whether any strip of `strips` this pass draws samples the frame copy.
 bool any_frame_copy(std::span<const EffectStrip> strips);
 
+// Whether `strip` writes only destination alpha: (A - B) C + Cd with A == B (e.g. ALPHA 0x6A).
+bool alpha_only_strip(const EffectStrip& strip);
+
+// Whether `strip` blends with destination alpha (C == 1) in a formula GL fixed-function blending
+// cannot express (e.g. Deadlocked's Battledome lava ALPHA 0x51: (Cd - Cs) * Ad + Cd).
+bool dst_alpha_shader_blend(const EffectStrip& strip);
+
 // Up Your Arsenal's heat haze (the Galactic Rangers' dropship's thrusters, Veldin's 0x003C8400 and
 // its copies in the other levels) draws each patch as two square strips at the same place: a mask
 // of effect texture 0x3B that keeps the colour and writes only the destination alpha (ALPHA 0x6A,
@@ -290,7 +297,11 @@ private:
     bool cut_strip(const EffectStrip& strip, const FrameInput& input);
     // Whether this pass draws a strip that samples the frame copy (EffectStrip::frame_copy).
     bool draws_frame_copy(const FrameInput& input) const;
-    // Copies the target as drawn so far and returns the sampled texture, or zero on failure.
+    // Whether this pass draws a strip that requires shader-side DestinationAlpha blending.
+    bool draws_dst_alpha_blend(const FrameInput& input) const;
+    // Copies the target as drawn so far into `copy` and returns its texture, or zero on failure.
+    unsigned snapshot_colour(FrameBuffer& copy, const RenderTarget& target);
+    // Copies the target as drawn so far into m_frame_copy and returns its texture, or zero.
     unsigned snapshot_frame_copy(const RenderTarget& target);
     // Binds TEX0's texture with TEX1's filtering and CLAMP's wrapping, and sets ALPHA's blend.
     // A present frame copy with texture zero skips the draw. Otherwise TEX0 supplies the texture.
@@ -360,8 +371,12 @@ private:
     EffectPart m_part = EffectPart::All;
     // The pass's snapshot of the target for the frame-copy strips (snapshot_frame_copy).
     FrameBuffer m_frame_copy;
+    // Per-strip snapshot of the target for shader-side DestinationAlpha blends (ALPHA 0x51).
+    FrameBuffer m_dst_blend_copy;
     // The effect shader, with the material's sources when it has one.
     Shader m_shader;
+    // Shader for DestinationAlpha blends GL cannot express (OPENRAC_EFFECT_DST_BLEND).
+    Shader m_dst_blend_shader;
     // m_shader was built with the pair runs' second texture (OPENRAC_EFFECT_PAIR).
     bool m_pair_shader = false;
     // The opaque part's depth-only shader (render_depth).
@@ -393,8 +408,8 @@ private:
     std::vector<EffectVertex> m_cut_vertices;  // A cut strip's triangles (strip_clip.h).
     int m_near_cut = -1;                       // The near_cut uniform's location.
     bool m_quads_near_cut = false;  // The value of effect.vert's near_cut for the shader in use.
-    // The blend's source scale and FIX uniforms' locations.
-    int m_source_scale = -1, m_source_fix = -1;
+    // The blend's source scale, FIX, and shader-side DestinationAlpha blend mode uniforms.
+    int m_source_scale = -1, m_source_fix = -1, m_dst_blend_mode = -1;
     // The vertex array and the shared vertex buffer.
     unsigned m_vao = 0, m_vbo = 0;
     // The quads' vertex array and index buffer; made only on Vulkan (init).

@@ -20,6 +20,10 @@ uniform sampler2D tex_T0;
 // Effect quads that take turns with two textures are one draw: v_pair picks the second one.
 flat in float v_pair;
 uniform sampler2D tex_T2;
+#elif defined(OPENRAC_EFFECT_DST_BLEND)
+// Snapshot of the target (Cd, Ad) before a DestinationAlpha blend GL cannot express (e.g. ALPHA 0x51).
+uniform sampler2D tex_T2;
+uniform int dst_blend_mode;  // A | (B << 2) | (D << 4) | (full_range_alpha << 6)
 #endif
 #ifndef OPENRAC_EFFECT_FIXED
 uniform sampler2D tex_T1;      // with distance_field: R the glyphs' opacity, A the distance to their edge
@@ -201,6 +205,23 @@ void main() {
 #endif
     // Weights above 1 (As or FIX up to 0xFF) that GL's blend factors would clamp.
     // The chip cuts the weighted colour to a whole number too: (Cs * As) >> 7.
+#ifdef OPENRAC_EFFECT_DST_BLEND
+    {
+        ivec2 pixel = clamp(ivec2(gl_FragCoord.xy), ivec2(0), textureSize(tex_T2, 0) - 1);
+        vec4 dst = texelFetch(tex_T2, pixel, 0);
+        vec3 cd = floor(dst.rgb * 255.0 + 0.5);
+        float ad = (dst_blend_mode & 64) != 0 ? floor(dst.a * 255.0 + 0.5) / 128.0 : dst.a;
+        int a_sel = dst_blend_mode & 3;
+        int b_sel = (dst_blend_mode >> 2) & 3;
+        int d_sel = (dst_blend_mode >> 4) & 3;
+        vec3 term_a = a_sel == 0 ? c.rgb : (a_sel == 1 ? cd : vec3(0.0));
+        vec3 term_b = b_sel == 0 ? c.rgb : (b_sel == 1 ? cd : vec3(0.0));
+        vec3 term_d = d_sel == 0 ? c.rgb : (d_sel == 1 ? cd : vec3(0.0));
+        c.rgb = clamp(trunc((term_a - term_b) * ad) + term_d, 0.0, 255.0);
+        out_colour = vec4(c.rgb / 255.0, c.a / 128.0);
+        return;
+    }
+#endif
     if (source_scale == 1) {
         c.rgb = min(floor(c.rgb * floor(c.a + 0.01) / 128.0 + 0.001), 255.0);
     } else if (source_scale == 2) {
@@ -213,6 +234,11 @@ void main() {
         // (Cs - Cd) As + Cd, GL adding Cd (1 - As): the chip cuts (Cs - Cd) As down to a whole
         // number, so Cs As goes in a hair under half a step low and GL's rounding cuts too.
         c.rgb = max(c.rgb * min(c.a, 128.0) / 128.0 - 0.498, 0.0);
+    } else if (source_scale == 6) {
+        // Full-range destination alpha (0..255 stored in 0..1) for a following shader-blended
+        // DestinationAlpha strip (e.g. ALPHA 0x51), so Ad > 0x80 is not clamped by RGBA8.
+        out_colour = vec4(c.rgb / 255.0, c.a / 255.0);
+        return;
     }
     out_colour = vec4(c.rgb / 255.0, c.a / 128.0);
 }

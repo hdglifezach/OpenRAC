@@ -1680,8 +1680,46 @@ void test_prepared_view_effect_is_not_replayed_on_composite() {
     }
 }
 
+void dst_alpha_shader_blends() {
+    EffectStrip s;
+    s.count = 4;
+
+    // ALPHA 0x51: (Cd - Cs) * Ad + Cd (Battledome rim lava) cannot be represented in GL fixed blend.
+    s.alpha = 0x51;
+    CHECK(dst_alpha_shader_blend(s));
+    CHECK(!alpha_only_strip(s));
+
+    // ALPHA 0x6A: (0 - 0) * FIX + Cd writes only destination alpha.
+    s.alpha = 0x6A;
+    CHECK(alpha_only_strip(s));
+    CHECK(!dst_alpha_shader_blend(s));
+
+    // ALPHA 0x58: Cs * Ad + Cd is exact in GL fixed blend (GL_DST_ALPHA, GL_ONE).
+    s.alpha = 0x58;
+    CHECK(!dst_alpha_shader_blend(s));
+    CHECK(!alpha_only_strip(s));
+
+    // ALPHA 0x48 (additive) and 0x44 (source-over) stay on the regular fixed-function path.
+    s.alpha = 0x48;
+    CHECK(!dst_alpha_shader_blend(s));
+    s.alpha = 0x44;
+    CHECK(!dst_alpha_shader_blend(s));
+
+    // Blend disabled, native, or frame-copy strips never take the dst-alpha shader blend path.
+    s.alpha = 0x51;
+    s.blend_disabled = true;
+    CHECK(!dst_alpha_shader_blend(s));
+    s.blend_disabled = false;
+    s.frame_copy = true;
+    CHECK(!dst_alpha_shader_blend(s));
+    s.frame_copy = false;
+    s.native = true;
+    CHECK(!dst_alpha_shader_blend(s));
+}
+
 int main() {
     blend_weights();
+    dst_alpha_shader_blends();
     item_after_context_two();
     recorded_screen_effect();
     opaque_effects();

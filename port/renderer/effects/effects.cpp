@@ -79,19 +79,28 @@ bool any_frame_copy(std::span<const EffectStrip> strips) {
     });
 }
 
+bool alpha_only_strip(const EffectStrip& strip) {
+    const gs::Alpha a = gs::Alpha::decode(strip.alpha);
+
+    return !strip.native && !strip.blend_disabled && !strip.frame_copy && a.a == a.b && a.d == 1;
+}
+
+bool dst_alpha_shader_blend(const EffectStrip& strip) {
+    if (strip.native || strip.blend_disabled || strip.frame_copy) {
+        return false;
+    }
+
+    const gs::Alpha a = gs::Alpha::decode(strip.alpha);
+
+    return a.c == 1 && !translate_blend(a).exact;
+}
+
 namespace {
 
 // How far a haze patch at full strength moves the picture behind it, a part of its radius on the
 // screen (Haze: the offset in pixels is the strength times the radius in pixels). The game moves
 // its corners by a few hundredths of the picture; this keeps the shimmer subtle at any size.
 constexpr float kFrameCopyHazeStrength = 0.12f;
-
-// A strip that only writes the destination alpha: the colour is (A - B) C + Cd with A = B.
-bool alpha_only_strip(const EffectStrip& strip) {
-    const gs::Alpha a = gs::Alpha::decode(strip.alpha);
-
-    return !strip.blend_disabled && !strip.frame_copy && a.a == a.b && a.d == 1;
-}
 
 }  // namespace
 
@@ -404,6 +413,7 @@ bool EffectRenderer::init(RenderState& state, std::string& error) {
     m_test_shader.release();
     m_untextured_shader.release();
     m_depth_shader.release();
+    m_dst_blend_shader.release();
 
     // Only the opaque part draws the depth-only pass, so only it builds that shader.
     if (m_part == EffectPart::Opaque
@@ -533,6 +543,20 @@ bool EffectRenderer::init(RenderState& state, std::string& error) {
         }
     }
 
+    // Shader-side DestinationAlpha blends that GL fixed-function cannot express (e.g. ALPHA 0x51).
+    if (m_part != EffectPart::Opaque) {
+        const auto dst_fragment =
+            effect_sources::with_define(tested_fragment, "OPENRAC_EFFECT_DST_BLEND");
+
+        if (!m_dst_blend_shader.build(
+                "effect dst blend", shaders::effect_vert, dst_fragment, error
+            )) {
+            log::warn("Effect dst-alpha blend shader unavailable: {}", error);
+            m_dst_blend_shader.release();
+            error.clear();
+        }
+    }
+
     glGenVertexArrays(1, &m_vao);
     glGenBuffers(1, &m_vbo);
     bind_vertex_stream(m_vao, 0);
@@ -643,6 +667,7 @@ void EffectRenderer::use_shader(Shader& shader, const Mat4& view_projection, con
     m_fog_line = shader.uniform("fog_line");
     m_source_scale = shader.uniform("source_scale");
     m_source_fix = shader.uniform("source_fix");
+    m_dst_blend_mode = shader.uniform("dst_blend_mode");
     m_alpha_test = shader.uniform("alpha_test");
     m_alpha_ref = shader.uniform("alpha_ref");
     m_alpha_keep_failing = shader.uniform("alpha_keep_failing");
@@ -1082,19 +1107,30 @@ bool EffectRenderer::draws_frame_copy(const FrameInput& input) const {
            || std::ranges::any_of(input.effects, quad_copy);
 }
 
-unsigned EffectRenderer::snapshot_frame_copy(const RenderTarget& target) {
+bool EffectRenderer::draws_dst_alpha_blend(const FrameInput& input) const {
+    if (m_part == EffectPart::Opaque || m_dst_blend_shader.id() == 0) {
+        return false;
+    }
+
+    return std::ranges::any_of(input.strips, [&](const EffectStrip& strip) {
+        return strip.count >= 3
+               && static_cast<std::size_t>(strip.first) + strip.count <= input.strip_vertices.size()
+               && draws(strip, input) && dst_alpha_shader_blend(strip);
+    });
+}
+
+unsigned EffectRenderer::snapshot_colour(FrameBuffer& copy, const RenderTarget& target) {
     // An empty target has nothing to copy.
     if (target.width <= 0 || target.height <= 0) {
         return 0;
     }
 
-    // The chip copied the frame as drawn when the first strip asked for it (GetEffectTex -1),
-    // the world and what the callbacks drew before: the target as drawn so far, at its own size.
-    if (m_frame_copy.width() != target.width || m_frame_copy.height() != target.height) {
+    // Copy the target as drawn so far, at its own size.
+    if (copy.width() != target.width || copy.height() != target.height) {
         std::string error;
 
-        // Without the copy's texture there is no frame copy: put the target back and give up.
-        if (!m_frame_copy.create_colour(target.width, target.height, error)) {
+        // Without the copy's texture there is no snapshot: put the target back and give up.
+        if (!copy.create_colour(target.width, target.height, error)) {
             log::warn("Effect frame copy unavailable: {}", error);
             glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
             return 0;
@@ -1106,13 +1142,13 @@ unsigned EffectRenderer::snapshot_frame_copy(const RenderTarget& target) {
 
     glGetIntegerv(GL_SAMPLES, &samples);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, target.framebuffer);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_frame_copy.id());
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, copy.id());
     const int width = target.width;
     const int height = target.height;
 
     const auto copied = colour_snapshot(
         target,
-        m_frame_copy.id(),
+        copy.id(),
         std::max(1, samples),
         [width, height](bool depth) {
             // Only the colour is copied; the snapshot asks for no depth.
@@ -1132,7 +1168,11 @@ unsigned EffectRenderer::snapshot_frame_copy(const RenderTarget& target) {
         return 0;
     }
 
-    return m_frame_copy.colour_texture();
+    return copy.colour_texture();
+}
+
+unsigned EffectRenderer::snapshot_frame_copy(const RenderTarget& target) {
+    return snapshot_colour(m_frame_copy, target);
 }
 
 bool EffectRenderer::apply(
@@ -1564,9 +1604,12 @@ void EffectRenderer::release() {
     }
 
     m_frame_copy.release();
+    m_dst_blend_copy.release();
     m_shader.release();
+    m_dst_blend_shader.release();
     m_depth_shader.release();
     m_quad_shader.release();
+    m_test_shader.release();
     m_untextured_shader.release();
     m_active_shader = nullptr;
 
