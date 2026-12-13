@@ -169,9 +169,11 @@ float picture_aspect(int window_width, int window_height) {
 }
 
 // The development switches that keep one frame a tick whatever the settings say.
+extern "C" int openrac_turbo;  // program/vsync.cpp: the test menu's fast load
+
 bool one_frame_a_tick() {
     static const bool on = env::flag(env::Var::Uncapped) || env::flag(env::Var::NoBlend);
-    return on;
+    return on || openrac_turbo != 0;
 }
 
 // Whether a swap waits for a refresh: the player's vsync setting, when frames are drawn between

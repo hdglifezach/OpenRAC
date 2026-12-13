@@ -4,6 +4,7 @@
 #include "game/common/frontend/test_menu.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -25,6 +26,8 @@
 #include "renderer/ui/canvas.h"
 #include "renderer/ui/picture_blit.h"
 #include "openrac/test_menu_host.h"
+
+extern "C" int openrac_turbo;  // program/vsync.cpp
 
 namespace openrac::frontend::test_menu {
 
@@ -50,6 +53,11 @@ struct State {
     bool save_wanted = false;
     bool kill_wanted = false;
     bool select_held = false;  // a pad's Select (Back), for Select+R1
+    // The fast load (OPENRAC_TEST_MENU_QUICK): waiting for '.', then the Load Game presses from
+    // quick_from (window frames) with the game fast-forwarded until the pick's level is in.
+    bool quick_wait = false, quick_active = false, quick_asked = false;
+    std::uint64_t quick_from = 0, last_frame = 0;
+    std::chrono::steady_clock::time_point quick_started;
     // The key that closed the menu: the game stays held until it is let go, so the game never
     // sees it (L is the right stick's right in the port's own keys, Enter and Esc are buttons).
     SDL_Scancode closed_by = SDL_SCANCODE_UNKNOWN;
@@ -79,6 +87,7 @@ bool no_pause() {
 
 std::pair<SDL_Keycode, SDL_Scancode> key_named(const std::string& name) {
     if (name == "l") return {SDLK_L, SDL_SCANCODE_L};
+    if (name == "period" || name == ".") return {SDLK_PERIOD, SDL_SCANCODE_PERIOD};
     if (name == "up") return {SDLK_UP, SDL_SCANCODE_UP};
     if (name == "down") return {SDLK_DOWN, SDL_SCANCODE_DOWN};
     if (name == "left") return {SDLK_LEFT, SDL_SCANCODE_LEFT};
@@ -484,6 +493,32 @@ bool enabled() {
     return game() != nullptr && game()->places > 0;
 }
 
+void filter_pad(std::uint16_t& buttons, std::uint8_t analog[4], std::uint64_t frame) {
+    if (!s.quick_active && !s.quick_wait) {
+        return;
+    }
+    // The player's input waits (while the title waits for '.', and through the fast part).
+    buttons = 0xFFFF;
+    analog[0] = analog[1] = analog[2] = analog[3] = 128;
+    if (!s.quick_active || frame < s.quick_from) {
+        return;
+    }
+    const char* slot_text = openrac_env_string("OPENRAC_TEST_MENU_SLOT");
+    const int slot = slot_text != nullptr ? static_cast<int>(std::strtol(slot_text, nullptr, 10)) : 1;
+    const std::uint64_t t = frame - s.quick_from;
+    constexpr std::uint16_t kCross = 0x4000, kDown = 0x0040;
+    // Title Cross, Single Player Cross (Load preselected), Down per slot past the first, the slot, load.
+    auto held = [&](std::uint64_t at, std::uint64_t len) { return t >= at && t < at + len; };
+    if (held(0, 10) || held(200, 10) || held(480, 10) || held(600, 10)) {
+        buttons = static_cast<std::uint16_t>(buttons & ~kCross);
+    }
+    for (int i = 1; i < slot; ++i) {
+        if (held(400 + 20 * static_cast<std::uint64_t>(i - 1), 8)) {
+            buttons = static_cast<std::uint16_t>(buttons & ~kDown);
+        }
+    }
+}
+
 bool holding() {
     if (no_pause()) {
         return false;
@@ -507,6 +542,12 @@ bool event(const SDL_Event& e) {
     } else if (e.type == SDL_EVENT_GAMEPAD_BUTTON_UP
                && e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK) {
         s.select_held = false;
+    }
+    if (s.quick_wait && e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat
+        && e.key.scancode == SDL_SCANCODE_PERIOD) {
+        s.quick_wait = false;
+        s.quick_asked = true;  // started at the next tick (update), from its frame
+        return true;
     }
     if (!s.open) {
         if (open_chord(e)) {
@@ -586,6 +627,45 @@ bool event(const SDL_Event& e) {
 void update(std::uint64_t frame) {
     if (!enabled()) {
         return;
+    }
+    s.last_frame = frame;
+    {
+        static bool read = false;
+        if (!read) {
+            read = true;
+            const char* q = openrac_env_string("OPENRAC_TEST_MENU_QUICK");
+            s.quick_wait = q != nullptr && q[0] != '\0' && q[0] != '0';
+            if (s.quick_wait) {
+                log::info("test menu: waiting for '.' to load the save and go to the challenge");
+                debug_overlay::notify({.id = "test_menu_quick", .title = "Press . (period) to start the challenge",
+                                       .seconds = 0.0});
+            }
+        }
+    }
+    if (s.quick_wait && !s.quick_active) {
+        // The boot to the title (movies skipped) fast-forwarded too: the title is up at about frame 650.
+        openrac_turbo = frame < 650 ? 1 : 0;
+    }
+    if (s.quick_asked) {
+        s.quick_asked = false;
+        // The title takes Cross from about frame 700 (movies skipped), as the save-card launchers'.
+        s.quick_from = std::max<std::uint64_t>(frame + 2, 700);
+        s.quick_active = true;
+        s.quick_started = std::chrono::steady_clock::now();
+        openrac_turbo = 1;
+        debug_overlay::dismiss("test_menu_quick");
+        log::info("test menu: '.' at frame {}: fast load from frame {}", frame, s.quick_from);
+    }
+    if (s.quick_active) {
+        const bool presses_done = frame > s.quick_from + 700;
+        const bool still = game()->loading != nullptr && game()->loading() != 0;
+        if ((presses_done && !still) || frame > s.quick_from + 12000) {
+            s.quick_active = false;
+            openrac_turbo = 0;
+            const double seconds =
+                std::chrono::duration<double>(std::chrono::steady_clock::now() - s.quick_started).count();
+            log::info("test menu: fast load done at frame {} in {:.1f} s", frame, seconds);
+        }
     }
     if (kill_due(frame) && game()->kill_all != nullptr) {
         s.kill_wanted = true;

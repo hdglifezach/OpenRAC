@@ -29,6 +29,7 @@
 #include "game/common/frontend/camera_latch.h"
 #include "game/common/frontend/geometry.h"
 #include "game/common/frontend/input_latency.h"
+#include "game/common/frontend/test_menu.h"
 #include "game/common/frontend/state.h"
 #include "game/common/frontend/touch_controls.h"
 #include "mod_menu.h"
@@ -525,6 +526,9 @@ bool pad(int port, std::uint16_t* buttons, std::uint8_t analog[4]) {
         // The late camera latch turns a scripted run's frames by the scripted stick, as the
         // player's by the pad's.
         latch_scripted_stick(analog[0]);
+    }
+    if (port == 0) {
+        test_menu::filter_pad(*buttons, analog, g->index);  // the test menu's fast load
     }
     // OPENRAC_PRESS2=FRAME:MASK:FRAMES[:LX:LY[:RX:RY]],...: port 1's buttons and sticks by script (a second local player),
     // counted on the window's frames as OPENRAC_PRESS's plain windows are.

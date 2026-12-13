@@ -71,6 +71,8 @@
 #include "settings.h"
 #include "ui_colors.h"
 
+extern "C" int openrac_turbo;  // program/vsync.cpp: the test menu's fast load
+
 namespace openrac::frontend {
 
 namespace {
@@ -275,7 +277,7 @@ void complete_swap(
         static steady_clock::time_point last_background;
         // OPENRAC_FOCUSED_PACING: not for a hidden run measuring the frame rate a player gets.
         static const bool focused_pacing = env::flag(env::Var::FocusedPacing);
-        if (!focused_pacing && !g->window->focused() && pacing.period.count() > 0.0) {
+        if (!focused_pacing && openrac_turbo == 0 && !g->window->focused() && pacing.period.count() > 0.0) {
             const auto due = last_background + duration_cast<steady_clock::duration>(pacing.period);
             if (due > steady_clock::now()) {
                 std::this_thread::sleep_until(due);

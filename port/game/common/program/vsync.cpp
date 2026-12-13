@@ -46,6 +46,12 @@
 #include "scene/moby_pose.h"
 #endif
 
+// The test menu's fast load (frontend/test_menu.cpp): while set, the tick waits for nothing (as
+// OPENRAC_UNCAPPED), so a scripted load runs as fast as the machine allows.
+extern "C" {
+int openrac_turbo = 0;
+}
+
 namespace openrac::program {
 namespace {
 
@@ -596,7 +602,7 @@ int end_game_tick() {
         fps_from = now;
     }
 
-    if (uncapped) {
+    if (uncapped || openrac_turbo != 0) {
         return static_cast<int>(g_frame & 1);
     }
 

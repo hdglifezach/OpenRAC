@@ -624,8 +624,39 @@ static void result_file(int overlay) {
     fprintf(stderr, "[info] rac4 test menu: challenge won (level %d, index %d): wrote %s\n", overlay, (int)index, path);
 }
 
+/* 1 while a pick is on its way: over the front end, a pick waiting for the loaded save, or the pick's
+ * level not in for long yet (the test menu's fast load runs until then). */
+static int loading(void) {
+    if (openrac_game_loaded_overlay() == OPENRAC_OVERLAY_EXE || after_load.place >= 0) {
+        return 1;
+    }
+    return pending.level > 0 && pending.in_level < 300;
+}
+
+/* OPENRAC_TEST_MENU_EASY=1: the difficulty (D_0021DF64, the game's own; D_0021DD28 its level copy,
+ * func_L01_00584038) held at Couch Potato, 0 (the "lower the difficulty?" prompt counts it down). */
+#define DIFFICULTY 0x0021DF64u
+#define DIFFICULTY_LEVEL 0x0021DD28u
+
+static void couch_potato(void) {
+    static int on = -1;
+    if (on < 0) {
+        const char* v = openrac_env_string("OPENRAC_TEST_MENU_EASY");
+        on = v != NULL && v[0] != '\0' && v[0] != '0';
+        if (on) {
+            fprintf(stderr, "[info] rac4 test menu: difficulty held at Couch Potato\n");
+        }
+    }
+    if (on) {
+        const int32_t zero = 0;
+        memcpy(G(DIFFICULTY), &zero, 4);
+        memcpy(G(DIFFICULTY_LEVEL), &zero, 4);
+    }
+}
+
 static void tick(int god, int ammo) {
     const int overlay = openrac_game_loaded_overlay();
+    couch_potato();
     hold_index(overlay);
     result_file(overlay);
     rac4_test_menu_front_end_probe();
@@ -678,6 +709,7 @@ static const openrac_test_menu_game game = {
     .place_note = place_note,
     .start = start,
     .start_after_load = start_after_load,
+    .loading = loading,
     .kill_all = kill_all,
     .tick = tick,
 };

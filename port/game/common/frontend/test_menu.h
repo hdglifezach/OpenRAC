@@ -38,6 +38,10 @@ void update(std::uint64_t frame);
 // The menu holds the game (paused while it is open).
 bool holding();
 
+// Pad 0 as the game is about to read it (after OPENRAC_PRESS): during the fast load ('.' with
+// OPENRAC_TEST_MENU_QUICK) the player's input is replaced by the Load Game presses.
+void filter_pad(std::uint16_t& buttons, std::uint8_t analog[4], std::uint64_t frame);
+
 // Once a picture drawn while the game is held.
 void held_picture();
 
