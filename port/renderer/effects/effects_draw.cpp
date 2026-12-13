@@ -237,7 +237,11 @@ void EffectRenderer::draw_prepared(
             glUniform1i(m_alpha_test, 0);
             glUniform1i(m_alpha_keep_failing, 0);
             glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-            glDepthMask(GL_FALSE);
+            glDepthMask(
+                m_part == EffectPart::Opaque || (m_part == EffectPart::Liquids && !set->z_masked)
+                    ? GL_TRUE
+                    : GL_FALSE
+            );
         } else if (batch.count > 0) {
             const profiling::Zone trace("Effects draw batch");
 
@@ -557,6 +561,20 @@ void EffectRenderer::draw_prepared(
             false,
             strip.before_mobys && !before_mobys_writes_z(strip)
         };
+
+        // An alpha test that never passes selects which buffers the strip writes via AFAIL
+        // without needing the alpha-test shader: ZB_ONLY writes depth only with no colour
+        // (Deadlocked's Orxon/Shaar doorway occluders, TEST 0x52001), KEEP writes nothing, and
+        // RGB_ONLY preserves destination alpha.
+        if (m_part != EffectPart::Opaque && strip.test != 0) {
+            const gs::Test t = gs::Test::decode(strip.test);
+
+            if (t.ate && t.atst == gs::AlphaTest::Never) {
+                wanted.test = strip.test;
+                wanted.z_write = t.afail == gs::AlphaFail::ZbOnly && !strip.z_masked;
+            }
+        }
+
         wanted.frame_copy = strip.frame_copy;
         // A frame-copy strip without the pass's snapshot is left out, not drawn from the chip's
         // copy or a placeholder (the black boxes under the dropship's thrusters).

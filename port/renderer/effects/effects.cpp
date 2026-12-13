@@ -212,15 +212,13 @@ void frame_copy_haze(
 }
 
 bool test_writes_z(std::uint64_t test) {
-    // A TEST whose alpha test never passes and keeps only the colour writes no Z: a layer over
-    // the picture, not a surface (Oltanis's ice, the first of its passes, drawn from callback
-    // list 1 after the mobys).
+    // A TEST whose alpha test never passes and does not keep Z (FB_ONLY, RGB_ONLY, or KEEP) writes
+    // no Z: a layer over the picture, not a surface (Oltanis's ice, the first of its passes, drawn
+    // from callback list 1 after the mobys). ZB_ONLY still writes depth (Orxon/Shaar portal
+    // occluders).
     const gs::Test t = gs::Test::decode(test);
 
-    return !(
-        t.ate && t.atst == gs::AlphaTest::Never
-        && (t.afail == gs::AlphaFail::FbOnly || t.afail == gs::AlphaFail::RgbOnly)
-    );
+    return !(t.ate && t.atst == gs::AlphaTest::Never && t.afail != gs::AlphaFail::ZbOnly);
 }
 
 bool liquid_strip(std::uint64_t alpha, std::uint64_t test) {
