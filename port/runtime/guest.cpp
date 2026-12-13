@@ -4223,6 +4223,13 @@ gaddr openrac_call_at_copy(
         CopyQuery q{from, canon, size, self, fallback};
         q.self = place_of(q, overlay);
 
+        // Called by name in the translated copy's own level: the canonical copy is the one running
+        // (Deadlocked's level 1 counter HUD func_L01_005E6178 read its text widths through level 2's
+        // fallback, which names another of its jals, and drew the count over "/total").
+        if (q.self == 0 && from >= 0 && overlay == from) {
+            q.self = canon;
+        }
+
         // No place, or past the copy: the fallback.
         if (q.self == 0 || offset >= size) {
             return fallback;
