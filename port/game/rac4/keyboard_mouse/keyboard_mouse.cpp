@@ -53,6 +53,7 @@ constexpr float kCrankStep = 0.15f;
 // 0x36A910. Seen there (all floats, radians):
 constexpr std::uint32_t kL00CameraRows = 0x0022C9E0u;  // the view's rows: forward, left, up
 constexpr std::uint32_t kFollowFromRows = 0x13A730u;
+constexpr std::uint32_t kFollowCameraSearch = 0x1000u;  // bytes searched each way when it is not there
 constexpr std::uint32_t kFollowYaw = 0x00u;        // the heading about z, -pi..pi
 constexpr std::uint32_t kFollowFastTurn = 0x08u;   // the full stick's turn a tick (0.1047)
 constexpr std::uint32_t kFollowTurn = 0x0Cu;       // the stick's turn a tick at 0.75 (0.0524)
@@ -485,6 +486,48 @@ const char* ridden_turn_why(
     return nullptr;
 }
 
+// The follow camera of the loaded level: kFollowFromRows past the relocated level-0 rows in most
+// levels, but not all (DreadZone Control Level's lies 0x40 further on, so the mouse fell back to
+// the right stick there, and the game's aim assist slowed that stick near enemies). When it is not
+// there the bytes around are searched for one, every 30 ticks until found, and the place is kept
+// for the level. 0 for none.
+std::uint32_t follow_camera(const openrac::Memory& m, int level, std::uint32_t rows) {
+    static int s_level = -1;
+    static std::uint32_t s_found = 0;
+    static std::uint32_t s_next_scan = 0;
+    const std::uint32_t expected = rows + kFollowFromRows;
+    if (level != s_level) {
+        s_level = level;
+        s_found = 0;
+        s_next_scan = 0;
+    }
+    if (camera_at(m, expected)) {
+        return expected;
+    }
+    if (s_found != 0 && camera_at(m, s_found)) {
+        return s_found;
+    }
+    if (s_next_scan-- != 0) {
+        return 0;
+    }
+    s_next_scan = 30;
+    // Nearest first, so a camera a little off the expected place wins over a farther one.
+    for (std::uint32_t off = 4u; off <= kFollowCameraSearch; off += 4u) {
+        for (const std::uint32_t at : {expected + off, expected - off}) {
+            if (camera_at(m, at)) {
+                s_found = at;
+                s_mod->info(
+                    "the follow camera of level " + std::to_string(level) + " found "
+                    + std::to_string(static_cast<std::int32_t>(at - expected))
+                    + " bytes from its usual place"
+                );
+                return s_found;
+            }
+        }
+    }
+    return 0;
+}
+
 // Null when the follow camera was turned (or would be, for no motion); else why not.
 const char* follow_turn_why(float dx, float dy, std::uint32_t state_at, std::int32_t state) {
     openrac::Memory m = s_mod->memory();
@@ -492,10 +535,14 @@ const char* follow_turn_why(float dx, float dy, std::uint32_t state_at, std::int
     (void)state_at;
     (void)state;
     const std::uint32_t rows = s_mod->relocate_level(0, kL00CameraRows);
-    if (level <= 0 || rows < 0x00100000u || rows + kFollowFromRows + 0x80u > kRamBytes) {
+    if (level <= 0 || rows < 0x00100000u
+        || rows + kFollowFromRows + kFollowCameraSearch + 0x80u > kRamBytes) {
         return "no level";
     }
-    const std::uint32_t cam = rows + kFollowFromRows;
+    const std::uint32_t cam = follow_camera(m, level, rows);
+    if (cam == 0) {
+        return "no follow camera";
+    }
     const float yaw = m.read<float>(cam + kFollowYaw);
     const float fast = m.read<float>(cam + kFollowFastTurn);
     const float turn = m.read<float>(cam + kFollowTurn);
