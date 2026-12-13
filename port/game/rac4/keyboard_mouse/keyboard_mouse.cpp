@@ -116,18 +116,23 @@ constexpr std::uint32_t kStateScanTo = 0x00231000u;
 // camera chases.
 //   - The hovership (Kronos, Night Flight; func_L05_00466298): each tick its turn rate (vars
 //     +0x2B8) is damped, the stick's x adds -x * 0.0020 to it (at most 0.1745), and the rate is
-//     added to the heading. The stick's y tilts its camera and springs back, so it stays the
-//     stick's.
+//     added to the heading. The stick's y turns its pitch (moby +0xF4, kept in vars +0x174 too)
+//     at up to 0.012 a tick, within 0.6981 (40 degrees) up or down, and the pitch stays where it
+//     is left (measured), so the mouse turns that itself as well (owner: "up/down still slow").
 //   - The hoverbike (Catacrom, Hoverbike Madness): the stick's x turns the heading at a set
 //     0.0267 a tick (measured); a heading written there stays, and the camera swings after it.
+//     Its stick's y moves neither the bike nor its camera.
 struct HeadingKind {
     std::int16_t cls;
     const char* name;
+    float pitch_limit;           // 0: the stick's y is not a pitch
+    std::uint32_t pitch_copy;  // the pitch's copy in the variables block (0 for none)
 };
 constexpr std::array<HeadingKind, 2> kHeadingKinds = {{
-    {8366, "the hovership"},
-    {8276, "the hoverbike"},
+    {8366, "the hovership", 0.6981f, 0x174u},
+    {8276, "the hoverbike", 0.0f, 0u},
 }};
+constexpr std::uint32_t kMobyPitch = 0xF4u;  // the moby's rotation about y, before its heading
 
 // 2. Vehicles and turrets with a camera of the follow camera's own kind in their variables block
 // (func_L00_005C2100 turns it by the stick, as it does the follow camera): the Landstalker (Shaar,
@@ -457,6 +462,22 @@ const char* ridden_turn_why(
         }
         what = k.name;
         taken = 1;
+        if (k.pitch_limit == 0.0f) {
+            return nullptr;
+        }
+        // The pitch the same way, the mouse's down as the stick's down (the pitch rises).
+        const float pitch = m.read<float>(moby + kMobyPitch);
+        const std::uint32_t vars = m.read<std::uint32_t>(moby + kMobyVars);
+        if (!std::isfinite(pitch) || std::fabs(pitch) > k.pitch_limit + 0.01f || vars < 0x00100000u
+            || vars + k.pitch_copy + 4u > kRamBytes) {
+            return nullptr;
+        }
+        if (d_pitch != 0.0f) {
+            const float next = std::clamp(pitch + d_pitch, -k.pitch_limit, k.pitch_limit);
+            m.write<float>(moby + kMobyPitch, next);
+            m.write<float>(vars + k.pitch_copy, next);
+        }
+        taken = 3;
         return nullptr;
     }
     // A camera of its own: searched for once for each moby ridden (and again if it stops being
