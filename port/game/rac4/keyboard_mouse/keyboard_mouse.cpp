@@ -58,10 +58,13 @@ constexpr std::uint32_t kFollowFastTurn = 0x08u;   // the full stick's turn a ti
 constexpr std::uint32_t kFollowTurn = 0x0Cu;       // the stick's turn a tick at 0.75 (0.0524)
 constexpr std::uint32_t kFollowTurnRamp = 0x10u;   // the turn's growth a tick (0.0035)
 constexpr std::uint32_t kFollowPitch = 0x20u;      // > 0 looks down
-// How much the game turns the camera to a place itself (Boot Camp's "look at" steps: 1, with the
-// moby at +0x4C and its place at +0x50); 0 while the player turns it. While it does, the game
-// pulls the yaw back whatever the stick does, so the mouse leaves it alone too.
+// How much the game turns the camera to a place itself, with the moby at +0x4C and its place at
+// +0x50: Boot Camp's "look at" steps hold it at 1, and there the game pulls the yaw back whatever
+// the stick does, so the mouse leaves it alone too. In a fight the game sets it below 1 toward the
+// enemy near the player's aim (Labyrinth of Death: 0.002 to 0.45, changing every few ticks; the
+// view's heading stays the camera's yaw), the stick still turning the camera; so does the mouse.
 constexpr std::uint32_t kFollowLookAtWeight = 0x70u;
+constexpr float kFollowLookAtFull = 0.999f;
 constexpr std::uint32_t kFollowPitchDown = 0x74u;  // its limit looking down (1.4835, 85 degrees)
 constexpr std::uint32_t kFollowPitchUp = 0x78u;    // its limit looking up (-1.2217, -70 degrees)
 constexpr std::uint32_t kRamBytes = 32u << 20;
@@ -75,24 +78,67 @@ constexpr float kFollowMouseScale = 1.35f;
 constexpr float kFollowViewSlack = 0.05f;
 constexpr float kPi = 3.14159265f;
 
-// The player's state word in each level's player block (5dcebb57d): 0 where it is not known.
-// While Ratchet drives (49) or mans a turret (152) the right stick steers or aims, so the mouse is
-// that stick there, as before.
+// The player's state word in each level's player block (5dcebb57d; levels 6 and 11 found from
+// the moby Ratchet rides, below): 0 where it is not known.
 constexpr std::uint32_t player_state_address(int level) {
     switch (level) {
         case 1: return 0x2304D0u;
         case 2: return 0x22D050u;
         case 4: return 0x22CFD0u;
         case 5: return 0x22D410u;
+        case 6: return 0x22CED0u;
         case 10: return 0x22D210u;
+        case 11: return 0x22CF90u;
         default: return 0u;
     }
 }
+// While Ratchet drives (49) or mans a turret (152) the right stick steers or aims.
 constexpr std::int32_t kStateVehicle = 49;
 constexpr std::int32_t kStateTurret = 152;
 
+// ---- Vehicles and turrets, turned by the mouse itself ----
+//
+// While Ratchet drives or mans a turret, the player block's word 0xC before the state word is the
+// moby he rides (its class at +0xBC, its variables block at +0xAC). The right stick turns one of
+// two things there, and the mouse turns that same thing itself, by the follow camera's angle a
+// pixel, that tick, with no ramp or top speed; the game's own code goes on from there (the
+// vehicle's camera follows it, and a vehicle steered by it steers by it).
+constexpr std::uint32_t kRiddenFromState = 0x0Cu;  // before the state word
+constexpr std::uint32_t kMobyClass = 0xBCu;        // int16
+constexpr std::uint32_t kMobyVars = 0xACu;         // its variables block
+constexpr std::uint32_t kMobyYaw = 0xF8u;          // the moby's rotation about z
+// Where the player blocks of the levels lie (their state words 0x22CED0..0x2304D0 above).
+constexpr std::uint32_t kStateScanFrom = 0x0022C000u;
+constexpr std::uint32_t kStateScanTo = 0x00231000u;
+
+// 1. Vehicles steered by the stick: the moby's own heading (moby +0xF8), which the vehicle's
+// camera chases.
+//   - The hovership (Kronos, Night Flight; func_L05_00466298): each tick its turn rate (vars
+//     +0x2B8) is damped, the stick's x adds -x * 0.0020 to it (at most 0.1745), and the rate is
+//     added to the heading. The stick's y tilts its camera and springs back, so it stays the
+//     stick's.
+//   - The hoverbike (Catacrom, Hoverbike Madness): the stick's x turns the heading at a set
+//     0.0267 a tick (measured); a heading written there stays, and the camera swings after it.
+struct HeadingKind {
+    std::int16_t cls;
+    const char* name;
+};
+constexpr std::array<HeadingKind, 2> kHeadingKinds = {{
+    {8366, "the hovership"},
+    {8276, "the hoverbike"},
+}};
+
+// 2. Vehicles and turrets with a camera of the follow camera's own kind in their variables block
+// (func_L00_005C2100 turns it by the stick, as it does the follow camera): the Landstalker (Shaar,
+// Stygia; class 8248, its yaw at vars +0x1C0) and Torval's mounted turret (class 9790, vars
+// +0x2C0). Any ridden moby's block is searched for one (the kFollow* layout, its numbers as the
+// follow camera's checks want them), so a turret or vehicle not seen here is turned the same way.
+constexpr std::uint32_t kRiddenCameraSearch = 0x600u;  // bytes of the variables block searched
+
 openrac::Mod* s_mod = nullptr;
 float s_follow_last_turn = 0.0f;  // the yaw the mouse turned the follow camera by last tick
+std::uint32_t s_ridden_moby = 0;     // the ridden moby whose camera was searched for
+std::uint32_t s_ridden_camera = 0;   // its camera (its yaw), 0 for none
 kbm::Settings s_set;
 kbm::Virtual s_pad;
 kbm::KeyStick s_keys;
@@ -277,35 +323,174 @@ float wrap_pi(float a) {
     return a;
 }
 
-const char* follow_turn_why(float dx, float dy);
+const char* follow_turn_why(float dx, float dy, std::uint32_t state_at, std::int32_t state);
+const char* ridden_turn_why(
+    float dx, float dy, std::uint32_t state_at, std::int32_t state, int& taken, std::string& what
+);
 
-// The follow camera turned by (dx, dy) pixels of motion (the mouse's at kFollowMouseScale, the
-// gyro's already in DirectLook's pixels), if it is the camera that shows the view now: true when it
-// was (even for no motion: the right stick then stays at rest), false to fall back on the stick.
-// The log says which it is whenever that changes, and why the stick.
-bool follow_turn(float dx, float dy) {
+// The player's state word's place in the loaded level: the known one, else found while Ratchet
+// rides something (a word 49 or 152 in the player blocks' range with a moby whose variables block
+// is in RAM 0xC before it), kept for the level once found. 0 for none yet.
+std::uint32_t state_address(int level) {
+    static int s_level = -1;
+    static std::uint32_t s_found = 0;
+    static std::uint32_t s_next_scan = 0;
+    const std::uint32_t known = player_state_address(level);
+    if (known != 0 || level <= 1) {
+        return known;
+    }
+    if (level != s_level) {
+        s_level = level;
+        s_found = 0;
+        s_next_scan = 0;
+    }
+    if (s_found != 0 || s_next_scan-- != 0) {
+        return s_found;
+    }
+    s_next_scan = 30;
+    const openrac::Memory m = s_mod->memory();
+    for (std::uint32_t at = kStateScanFrom; at < kStateScanTo; at += 4u) {
+        const std::int32_t state = m.read<std::int32_t>(at);
+        if (state != kStateVehicle && state != kStateTurret) {
+            continue;
+        }
+        const std::uint32_t moby = m.read<std::uint32_t>(at - kRiddenFromState);
+        if (moby < 0x01000000u || moby + 0x100u > kRamBytes || (moby & 0xFu) != 0) {
+            continue;
+        }
+        const std::uint32_t vars = m.read<std::uint32_t>(moby + kMobyVars);
+        if (vars >= 0x00100000u && vars < kRamBytes && m.read<std::int16_t>(moby + kMobyClass) > 0) {
+            s_found = at;
+            s_mod->info("the player's state word of level " + std::to_string(level) + " found");
+            break;
+        }
+    }
+    return s_found;
+}
+
+// The camera (or vehicle, or turret) turned by (dx, dy) pixels of motion (the mouse's at
+// kFollowMouseScale, the gyro's already in DirectLook's pixels) itself, where the mouse can:
+// which axes it took (1 the turn, 2 the tilt; 3 both, even for no motion), the rest left to the
+// right stick. The log says which it is whenever that changes, and why the stick.
+int direct_turn(float dx, float dy) {
     static std::string s_said;
-    const char* why = follow_turn_why(dx, dy);
-    const std::string now = why == nullptr ? std::string("the follow camera itself")
-                                           : std::string("the right stick (") + why + ")";
+    const int level = openrac_guest_overlay();
+    const std::uint32_t state_at = state_address(level);
+    const std::int32_t state =
+        state_at != 0 ? s_mod->memory().read<std::int32_t>(state_at) : std::int32_t{-1};
+    int taken = 0;
+    std::string now;
+    if (state == kStateVehicle || state == kStateTurret) {
+        std::string what;
+        const char* why = ridden_turn_why(dx, dy, state_at, state, taken, what);
+        now = why == nullptr ? what + (taken == 3 ? " itself" : " itself, its tilt the right stick")
+                             : std::string("the right stick (") + why + ")";
+        s_follow_last_turn = 0.0f;
+    } else {
+        const char* why = follow_turn_why(dx, dy, state_at, state);
+        taken = why == nullptr ? 3 : 0;
+        now = why == nullptr ? std::string("the follow camera itself")
+                             : std::string("the right stick (") + why + ")";
+    }
     if (now != s_said) {
         s_said = now;
         s_mod->info("the mouse turns " + now);
     }
-    return why == nullptr;
+    return taken;
+}
+
+// Whether `cam` holds a camera of the follow camera's kind (kFollow* offsets from its yaw).
+bool camera_at(const openrac::Memory& m, std::uint32_t cam) {
+    const float yaw = m.read<float>(cam + kFollowYaw);
+    const float fast = m.read<float>(cam + kFollowFastTurn);
+    const float turn = m.read<float>(cam + kFollowTurn);
+    const float ramp = m.read<float>(cam + kFollowTurnRamp);
+    const float pitch = m.read<float>(cam + kFollowPitch);
+    const float down = m.read<float>(cam + kFollowPitchDown);
+    const float up = m.read<float>(cam + kFollowPitchUp);
+    return std::isfinite(yaw) && std::fabs(yaw) <= kPi + 0.01f && turn > 0.0001f && fast >= turn
+           && fast < 1.0f && ramp > 0.00001f && ramp < 0.1f && up < -0.001f && up > -1.6f
+           && down > 0.001f && down < 1.6f && std::isfinite(pitch) && pitch >= up - 0.01f
+           && pitch <= down + 0.01f;
+}
+
+// Turns the camera at `cam` by (d_yaw, d_pitch), its tilt within its limits.
+void turn_camera(const openrac::Memory& m, std::uint32_t cam, float d_yaw, float d_pitch) {
+    const float yaw = m.read<float>(cam + kFollowYaw);
+    const float pitch = m.read<float>(cam + kFollowPitch);
+    const float down = m.read<float>(cam + kFollowPitchDown);
+    const float up = m.read<float>(cam + kFollowPitchUp);
+    if (d_yaw != 0.0f) {
+        m.write<float>(cam + kFollowYaw, wrap_pi(yaw + d_yaw));
+    }
+    if (d_pitch != 0.0f) {
+        m.write<float>(cam + kFollowPitch, std::clamp(pitch + d_pitch, up, down));
+    }
+}
+
+// Null when the ridden vehicle or turret was turned (`taken` its axes, `what` its name); else why
+// not.
+const char* ridden_turn_why(
+    float dx, float dy, std::uint32_t state_at, std::int32_t state, int& taken, std::string& what
+) {
+    openrac::Memory m = s_mod->memory();
+    const std::uint32_t moby = m.read<std::uint32_t>(state_at - kRiddenFromState);
+    if (moby < 0x00100000u || moby + 0x100u > kRamBytes || (moby & 0xFu) != 0) {
+        return "a vehicle or turret not known";
+    }
+    // DirectLook's senses: mouse right turns right (the angle falls, as the stick's right turns
+    // it), mouse down looks down (pitch rises), unless Invert is on.
+    const float d_yaw = kbm::DirectLook::yaw(dx, dy, s_set.look);
+    const float d_pitch = kbm::DirectLook::pitch(dx, dy, s_set.look);
+    const std::int16_t cls = m.read<std::int16_t>(moby + kMobyClass);
+    for (const HeadingKind& k : kHeadingKinds) {
+        if (k.cls != cls) {
+            continue;
+        }
+        const float yaw = m.read<float>(moby + kMobyYaw);
+        if (!std::isfinite(yaw) || std::fabs(yaw) > kPi + 0.01f) {
+            return "a vehicle not set up";
+        }
+        if (d_yaw != 0.0f) {
+            m.write<float>(moby + kMobyYaw, wrap_pi(yaw + d_yaw));
+        }
+        what = k.name;
+        taken = 1;
+        return nullptr;
+    }
+    // A camera of its own: searched for once for each moby ridden (and again if it stops being
+    // one).
+    if (moby != s_ridden_moby || (s_ridden_camera != 0 && !camera_at(m, s_ridden_camera))) {
+        s_ridden_moby = moby;
+        s_ridden_camera = 0;
+        const std::uint32_t vars = m.read<std::uint32_t>(moby + kMobyVars);
+        if (vars >= 0x00100000u && vars + kRiddenCameraSearch + 0x80u <= kRamBytes) {
+            for (std::uint32_t at = vars; at < vars + kRiddenCameraSearch; at += 4u) {
+                if (camera_at(m, at)) {
+                    s_ridden_camera = at;
+                    break;
+                }
+            }
+        }
+    }
+    if (s_ridden_camera == 0) {
+        return state == kStateTurret ? "a turret not known" : "a vehicle not known";
+    }
+    if (m.read<float>(s_ridden_camera + kFollowLookAtWeight) >= kFollowLookAtFull) {
+        return "the game aims the camera";
+    }
+    turn_camera(m, s_ridden_camera, d_yaw, d_pitch);
+    what = state == kStateTurret ? "the turret's camera" : "the vehicle's camera";
+    taken = 3;
+    return nullptr;
 }
 
 // Null when the follow camera was turned (or would be, for no motion); else why not.
-const char* follow_turn_why(float dx, float dy) {
+const char* follow_turn_why(float dx, float dy, std::uint32_t state_at, std::int32_t state) {
     openrac::Memory m = s_mod->memory();
     const int level = openrac_guest_overlay();
-    const std::uint32_t state_at = player_state_address(level);
-    if (state_at != 0) {
-        const std::int32_t state = m.read<std::int32_t>(state_at);
-        if (state == kStateVehicle || state == kStateTurret) {
-            return "a vehicle or turret";
-        }
-    }
+    (void)state_at;
+    (void)state;
     const std::uint32_t rows = s_mod->relocate_level(0, kL00CameraRows);
     if (level <= 0 || rows < 0x00100000u || rows + kFollowFromRows + 0x80u > kRamBytes) {
         return "no level";
@@ -326,7 +511,10 @@ const char* follow_turn_why(float dx, float dy) {
     if (!sane) {
         return "no follow camera";
     }
-    if (m.read<float>(cam + kFollowLookAtWeight) != 0.0f) {
+    // A look-at the game holds in full (Boot Camp's steps: 1) takes the camera from the player; a
+    // partial one (the pull toward an enemy in a fight, at most about 0.45, which the stick turns
+    // through) leaves it to the mouse, as it does to the stick.
+    if (m.read<float>(cam + kFollowLookAtWeight) >= kFollowLookAtFull) {
         return "the game aims the camera";
     }
     // The view on screen is this camera's: its heading is the camera's yaw (give or take the last
@@ -430,15 +618,19 @@ void step(const openrac_input* in, const kbm::PadState& pad) {
         // same sign. Gyro yaw already follows the pad convention.
         const float mouse_dx = t.play ? in->mouse_dx : 0.0f;
         const float mouse_dy = t.play ? in->mouse_dy : 0.0f;
-        // The camera behind Ratchet: the mouse turns it itself (follow_turn), the stick at rest.
-        if (s_set.direct_look
-            && follow_turn(
-                mouse_dx * kFollowMouseScale + gyro.dx, mouse_dy * kFollowMouseScale + gyro.dy
-            )) {
+        // The camera behind Ratchet, or a known vehicle's or turret's heading: the mouse turns it
+        // itself (direct_turn), the stick at rest on the axes it took.
+        const int taken =
+            s_set.direct_look
+                ? direct_turn(
+                      mouse_dx * kFollowMouseScale + gyro.dx, mouse_dy * kFollowMouseScale + gyro.dy
+                  )
+                : 0;
+        if (taken == 3) {
             s_look.reset();
         } else {
-            const float dx = mouse_dx + gyro.dx;
-            const float dy = mouse_dy + gyro.dy;
+            const float dx = (taken & 1) != 0 ? 0.0f : mouse_dx + gyro.dx;
+            const float dy = (taken & 2) != 0 ? 0.0f : mouse_dy + gyro.dy;
             // Any other camera (a vehicle's, a turret's): the right stick, a rate. A three-tick
             // filter softens sparse mouse events on both axes while returning smoothly to centre
             // and never fighting a pad.

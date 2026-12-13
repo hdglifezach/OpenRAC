@@ -43,7 +43,15 @@ set *Button icons* to *Always keys* or *Always gamepad*.
   a mouse made into that stick turned it by a different amount for the same
   motion at every speed: a quick 600-pixel flick turned it about 5 degrees,
   the same 600 pixels slowly about 60. *Direct mouse camera* off gives that
-  stick back. Vehicles and turrets always take the mouse as the stick.
+  stick back. It stays direct while the game pulls the camera toward an enemy
+  in a fight (lock-on); only a look the game holds in full (Boot Camp's
+  "look at" steps) takes the camera from the mouse.
+- Deadlocked's vehicles and turrets are turned directly the same way (116
+  degrees for 1000 pixels at sensitivity 1, at any speed): the hovership and
+  the hoverbike by their heading (their camera swings after it; up and down on
+  the hovership stay the stick's), the Landstalker and the mounted turrets by
+  their own camera, tilt included. A vehicle or turret not known keeps the
+  mouse as the stick.
 - Other cameras (scenes, GC's ship and vehicles) get the mouse as the right
   stick. A pad's right stick always wins.
 
