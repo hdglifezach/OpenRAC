@@ -669,6 +669,14 @@ void update(std::uint64_t frame) {
             }
         }
     }
+    // The game reached a level without '.' (the player started the challenge through the menus): no fast load to
+    // wait for, and the toast goes.
+    if (s.quick_wait && frame > 700 && game()->loading != nullptr && game()->loading() == 0) {
+        s.quick_wait = false;
+        openrac_turbo = 0;
+        debug_overlay::dismiss("test_menu_quick");
+        log::info("test menu: in a level at frame {} without '.': no fast load", frame);
+    }
     if (s.quick_wait && !s.quick_active) {
         // The boot to the title (movies skipped) fast-forwarded too: the title is up at about frame 650.
         openrac_turbo = frame < 650 ? 1 : 0;
