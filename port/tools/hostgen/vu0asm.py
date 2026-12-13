@@ -460,6 +460,7 @@ class _Emitter:
         self._vu0 = asmc.Translator.vu0
         self._f = asmc.Translator._f.__get__(self)
         self._fn = asmc.Translator._fn.__get__(self)
+        self.W64 = asmc.Translator.W64  # vu0()'s qmtc2 reads it (a doubleword shift of $zero)
 
     def vf(self, n: int, c: int) -> str:
         if n == 0:
