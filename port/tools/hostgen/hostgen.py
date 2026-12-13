@@ -1653,6 +1653,8 @@ def configure_program(program: Program, args: argparse.Namespace, cfg: dict, sou
     # level's address with no copy of the function there to find its own from (lower.py _copy_named_in).
     program.cross_level_data = dict(cfg.get("cross_level_data", {}))
     program.returns_64 = set(cfg.get("returns_64", []))
+    # hostgen.json "c_takes_hand_over": decompiled C ends a hand-over of argument registers on entry (lower.py).
+    program.c_takes_hand_over = bool(cfg.get("c_takes_hand_over", False))
     # hostgen.json "jump_tables": the labels a computed goto's table in the game's data holds, by table and index
     # (lower.py _indirect_goto); a file beside hostgen.json when it is a name (jumptables.py writes it).
     jump_tables = cfg.get("jump_tables", {})

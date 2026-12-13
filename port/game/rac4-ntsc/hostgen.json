@@ -1395,6 +1395,7 @@
       "func_L41_00448F00": "sweep 2026-12-11 batch 1 baseline, not reviewed yet: func_L00_005E4118: the code reads $f0 after the call at 00449054, its signature returns void"
     }
   },
+  "c_takes_hand_over": true,
   "returns_64": [
     "func_00448F98",
     "func_L00_005AFBE0",

@@ -933,6 +933,14 @@ class Unit:
                                "openrac_guest_sp;")
         if getattr(fn, "uses_self", False):
             prologue.insert(0, f"    const gaddr openrac_self_ = openrac_guest_entry((openrac_host_fn){cname(fn.code)});")
+        if getattr(self.program, "c_takes_hand_over", False):
+            # hostgen.json "c_takes_hand_over": a call through a code address that holds an upper half
+            # hands its lower halves on (openrac_guest_quad_args, asm.quad_functions) for
+            # a translated callee's prologue to take. Decompiled C takes its arguments as parameters, so
+            # it ends the hand-over here: else the first quad function it calls directly takes the stale
+            # registers as its own arguments (rac4: DreadZone Control's turret and flyer deaths, where
+            # func_L01_00498EB8 asked func_L00_005DEBD0 for "class = the dying moby's address").
+            prologue.append("    openrac_guest_quad_pending = 0;")
         text = "{\n" + "\n".join(prologue + lines[1:])
         return ("\n".join(frame_decl) + "\n" if frame_decl else ""), text
 
