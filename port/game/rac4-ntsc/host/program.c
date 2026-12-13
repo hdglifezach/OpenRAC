@@ -151,6 +151,7 @@ float func_L41_0059F768(void) {
 
 int func_001579A0__game(void);
 void func_004E5550(void);
+static int code_overlay(void);
 
 int func_001579A0(void) {
     static int range_set;
@@ -163,6 +164,7 @@ int func_001579A0(void) {
          * (<data>/decompiler_out/rac4/levels/NN/overlay.bin, program/levels.cpp). */
         openrac_guest_set_relocation(0, 0, PROGRAM_GP, NULL, 0, 0);
         openrac_guest_set_level_range(PROGRAMS_LOW, PROGRAMS_HIGH);
+        openrac_guest_set_overlay_source(code_overlay);
     }
     if (loaded_overlay == OPENRAC_OVERLAY_EXE) {
         rac4_test_menu_leaving_front_end(); /* a test-menu pick waiting for a loaded save */
@@ -184,6 +186,22 @@ int func_001579A0(void) {
 /* hostgen.json: "overlay_hook": true. */
 int openrac_game_loaded_overlay(void) {
     return loaded_overlay;
+}
+
+/* The overlay whose functions answer a code address: the level program loaded, as the catalogue
+ * knows it. 33 of the disc's levels load a program byte-identical to a lower-numbered level's
+ * (config/us/levels.tsv, last column): split screen's 21-35 are levels 1-15's programs (co-op),
+ * the multiplayer maps 42-54 and 61-74 are Battledome Tower's (41). The catalogue and the level
+ * dumps have only the first of each, so the port's functions for 21 are level 1's. */
+static int code_overlay(void) {
+    const int level = loaded_overlay;
+    if (level >= 21 && level <= 35) {
+        return level - 20;
+    }
+    if (level >= 42 && level <= 74) {
+        return 41;
+    }
+    return level;
 }
 
 void openrac_game_restore_overlay(int overlay) {
