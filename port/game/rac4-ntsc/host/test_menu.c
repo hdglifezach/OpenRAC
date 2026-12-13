@@ -363,10 +363,13 @@ static int32_t word_at(gaddr at) {
     return v;
 }
 
-/* Ratchet's moby: the one standing where the hero is (openrac_game_hero), else none. */
+/* Ratchet's moby: the one standing where the hero is (openrac_game_hero), else the first live moby of
+ * his class. */
 static gaddr hero_moby(gaddr first, gaddr end) {
-    /* Ratchet's class, as seen on a level whose hero block is known; it finds him on the others. */
-    static int16_t hero_class = -1;
+    /* Ratchet's class: 9207 in the level 1, 6, 8, 11, 13 and 14 dumps; a level whose hero block is known
+     * corrects it if it ever differs. It finds him where his place is not known or is not his moby's
+     * (Stygia's place sits 0.3 below the moby while he hovers). */
+    static int16_t hero_class = 9207;
     float place[3], turn[3];
     int32_t state;
     if (openrac_game_hero == NULL || !openrac_game_hero(place, turn, &state)) {
@@ -493,10 +496,12 @@ static gaddr health_of(int level) {
     case 5: return HEALTH_L1 - 0x30C0u;
     case 7: return HEALTH_L1 - 0x3640u;
     case 10: return HEALTH_L1 - 0x32C0u;
-    /* From the hero's place in the player block (OG's level dumps: 6 0x22CEB0, 8 0x22CD20, 13 0x22D020,
-     * 14 0x22CEE0) + 0x13BAA0, as level 1's 0x2302E0 -> 0x36BD80. */
-    case 6: return 0x0022CEB0u + 0x13BAA0u;
+    /* From the hero's place in the player block (program.c's hero(): 8 0x22CD20, 11 0x22CDA0, 13 0x22D020,
+     * 14 0x22CEE0) + 0x13BAA0, as level 1's 0x2302E0 -> 0x36BD80. Shaar's health is 0x35C0 lower, not
+     * as far as its place (0x3600 lower): 10 of 10 at 0x3687C0 in a level 6 dump, 1.0 at the old 0x368950. */
+    case 6: return HEALTH_L1 - 0x35C0u;
     case 8: return 0x0022CD20u + 0x13BAA0u;
+    case 11: return 0x0022CDA0u + 0x13BAA0u;
     case 13: return 0x0022D020u + 0x13BAA0u;
     case 14: return 0x0022CEE0u + 0x13BAA0u;
     default: break;

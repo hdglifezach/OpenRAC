@@ -68,15 +68,26 @@ static int loading_flight(void) {
  * lies 0x3480 lower, Sarathos's (level 4) 0x80 lower still (place 0x22CDE0; its turn reads the yaw the
  * Landstalker holds too: -1.544 on its pad), Kronos's (level 5) 0x30C0 lower (place 0x22D220), the Valix Belt's
  * (level 7) 0x3640 lower (place 0x22CCA0, turn 0x3659D0, state 0x22CE90) and Torval's (level 10) 0x32C0 lower
- * (place 0x22D020, state 0x22D210: 49 on the hoverbike). A level whose block is not known says no hero. */
+ * (place 0x22D020, state 0x22D210: 49 on the hoverbike). Measured the same way (RAM dumps at f3500 after a
+ * warp: the place equals Ratchet's moby (class 9207) +0x10, copied again at +0x60 and +0x130, health
+ * 10/10 at the place + 0x13BAA0): Orxon (level 8) 0x35C0 lower (place 0x22CD20), Stygia (level 11) 0x3540
+ * (place 0x22CDA0, turn yaw 2.62), Maraxus (level 13) 0x32C0 (place 0x22D020), Ghost Station (level 14)
+ * 0x3400 (place 0x22CEE0). Shaar (level 6) has its place 0x3600 lower (0x22CCE0) but its turn and health
+ * only 0x35C0 lower (turn 0x365A50, health 0x3687C0). A level whose block is not known says no hero. */
 #define HERO_POSITION 0x002302E0u
 #define HERO_ROTATION 0x00369010u
 #define HERO_STATE 0x002304D0u
 #define CATACROM_BLOCK 0x3480u
 #define SARATHOS_BLOCK 0x3500u
 #define KRONOS_BLOCK 0x30C0u
+#define SHAAR_BLOCK 0x3600u
+#define SHAAR_TURN_BLOCK 0x35C0u
 #define VALIX_BLOCK 0x3640u
+#define ORXON_BLOCK 0x35C0u
 #define TORVAL_BLOCK 0x32C0u
+#define STYGIA_BLOCK 0x3540u
+#define MARAXUS_BLOCK 0x32C0u
+#define GHOST_STATION_BLOCK 0x3400u
 
 static int hero(float position[3], float rotation[3], int32_t* state) {
     int32_t level;
@@ -88,15 +99,26 @@ static int hero(float position[3], float rotation[3], int32_t* state) {
         lower = SARATHOS_BLOCK;
     } else if (level == 5) {
         lower = KRONOS_BLOCK;
+    } else if (level == 6) {
+        lower = SHAAR_BLOCK;
     } else if (level == 7) {
         lower = VALIX_BLOCK;
+    } else if (level == 8) {
+        lower = ORXON_BLOCK;
     } else if (level == 10) {
         lower = TORVAL_BLOCK;
+    } else if (level == 11) {
+        lower = STYGIA_BLOCK;
+    } else if (level == 13) {
+        lower = MARAXUS_BLOCK;
+    } else if (level == 14) {
+        lower = GHOST_STATION_BLOCK;
     } else if (level != 1) {
         return 0;
     }
+    const uint32_t turn_lower = level == 6 ? SHAAR_TURN_BLOCK : lower;
     memcpy(position, G(HERO_POSITION - lower), 3 * sizeof(float));
-    memcpy(rotation, G(HERO_ROTATION - lower), 3 * sizeof(float));
+    memcpy(rotation, G(HERO_ROTATION - turn_lower), 3 * sizeof(float));
     memcpy(state, G(HERO_STATE - lower), sizeof *state);
     return 1;
 }
