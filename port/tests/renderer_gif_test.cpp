@@ -990,6 +990,8 @@ void blend_weights() {
     CHECK(liquid_pass_strip(water));
     CHECK(test_writes_z(0x5310B));   // GEQUAL 0x10, RGB_ONLY: Z where the test passes
     CHECK(!test_writes_z(0x513F1));  // NEVER, FB_ONLY: the lists' additive glows, colour only
+    CHECK(!test_writes_z(0x50001));  // NEVER, KEEP: writes neither colour nor Z
+    CHECK(test_writes_z(0x52001));   // NEVER, ZB_ONLY: depth-only occluder strips (Orxon/Shaar)
     // Z only where the list shows a surface: Dobbo's water alpha-tests what it draws; Oozla's
     // additive shine over its water (ALPHA 0x48, TEST 0x513F0: no alpha test, no ZBUF) writes none,
     // or it cut the glows of the bolts lying in the water in half.
