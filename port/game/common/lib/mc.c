@@ -624,6 +624,8 @@ static int card_mode = CARD_PASS;
 static char card_folder[256];
 static int card_slot = -1;
 static uint32_t card_saves;
+/* How many reads the game made of its card's files (openrac_game_card_reads). */
+static uint32_t card_reads;
 
 int openrac_game_card_filter(int mode, const char* folder) {
     if (mode != CARD_PASS && mode != CARD_DISCARD && mode != CARD_REDIRECT) {
@@ -647,6 +649,10 @@ void openrac_game_card_slot(int slot) {
 
 uint32_t openrac_game_card_saves(void) {
     return card_saves;
+}
+
+uint32_t openrac_game_card_reads(void) {
+    return card_reads;
 }
 
 /* The file of `slot` in the redirect folder, the folder made; 0 when it does not fit or there is
@@ -1102,6 +1108,7 @@ int openrac_lib_sceMcRead(int fd, gaddr buffer, int size) {
     }
     const size_t n = fread(G(buffer), 1, (size_t)size, files[fd]);
     file_read[fd] += (long)n;
+    ++card_reads;
     return finish(MC_READ, (int)n);
 }
 

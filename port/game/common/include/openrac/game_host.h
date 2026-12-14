@@ -1343,6 +1343,13 @@ void openrac_game_card_slot(int slot);
 int openrac_game_card_write(int slot, const uint8_t* bytes, uint32_t size);
 /* How many of the game's own saves have reached that folder. */
 uint32_t openrac_game_card_saves(void);
+/* How many reads of the card's files the game has made: a game sees a save's settings arrive. */
+uint32_t openrac_game_card_reads(void);
+
+/* The player's choice for the game's own 16:9 switch (the port's settings, game_widescreen, on
+ * by default), kept over the save cards': 1 or 0. Setting it saves the settings file. */
+int openrac_game_widescreen_setting(void);
+void openrac_game_set_widescreen_setting(int on);
 
 /* --level N: the level a new game starts in (the game's own number), or -1 for the game's own
  * first level. For getting to a level directly, as the behaviour checker's level write does. */

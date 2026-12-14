@@ -961,6 +961,22 @@ void openrac_game_option_row_text(int row, char* label, char* value, int size) {
     });
 }
 
+int openrac_game_widescreen_setting(void) {
+    return c_boundary::call("openrac_game_widescreen_setting", 1, [&]() -> int {
+        return settings::get().game_widescreen ? 1 : 0;
+    });
+}
+
+void openrac_game_set_widescreen_setting(int on) {
+    c_boundary::call("openrac_game_set_widescreen_setting", [&] {
+        settings::Settings& s = settings::get();
+        if (s.game_widescreen != (on != 0)) {
+            s.game_widescreen = on != 0;
+            settings::save();
+        }
+    });
+}
+
 void openrac_game_option_step(int row, int by) {
     c_boundary::call("openrac_game_option_step", [&] {
 #ifdef OPENRAC_FRONTEND

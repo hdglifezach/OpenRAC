@@ -154,6 +154,8 @@ struct Settings {
     int aspect_custom_y = 9;
     Hud hud = Hud::Centre;
     InterlaceLook interlace_look = InterlaceLook::Follow;
+    // A game's own 16:9 switch (Deadlocked's Game Settings), the player's choice over its saves.
+    bool game_widescreen = true;
     int gameplay_fov =
         kDefaultGameplayFov;  // Vertical field of view as a percentage of the gameplay camera.
     int render_scale = 100;  // the frame's resolution, as a percentage of the window's picture

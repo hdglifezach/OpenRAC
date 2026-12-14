@@ -507,6 +507,8 @@ void load(const std::filesystem::path& file) {
             known = parse(value, kHud, s.hud);
         } else if (key == "interlace_look") {
             known = parse(value, kInterlaceLook, s.interlace_look);
+        } else if (key == "game_widescreen") {
+            known = parse_bool(value, s.game_widescreen);
         } else if (key == "gameplay_fov") {
             known = parse_int(value, kMinGameplayFov, kMaxGameplayFov, s.gameplay_fov);
             // Snap preferences saved before the slider used five-point steps.
@@ -900,6 +902,7 @@ void write_picture(std::ostream& out, const Settings& s) {
         << "aspect_custom = " << s.aspect_custom_x << ":" << s.aspect_custom_y << "\n"
         << "hud = " << kHud[static_cast<int>(s.hud)] << "\n"
         << "interlace_look = " << kInterlaceLook[static_cast<int>(s.interlace_look)] << "\n"
+        << "game_widescreen = " << (s.game_widescreen ? 1 : 0) << "\n"
         << "gameplay_fov = " << s.gameplay_fov << "\n"
         << "render_scale = " << s.render_scale << "\n"
         << "msaa = " << s.msaa << "\n"

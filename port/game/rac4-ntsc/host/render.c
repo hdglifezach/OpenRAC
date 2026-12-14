@@ -288,12 +288,26 @@ static unsigned g_loading_frame = 0;
 
 static void count_frames(unsigned frame) {
     g_frame = frame + 1;
-    /* 16:9 out of the box (the disc's default is off): set once, before any save card's own
-     * settings are read over it. */
-    static int widescreen_defaulted;
-    if (!widescreen_defaulted) {
-        widescreen_defaulted = 1;
-        GREF(uint8_t, GAME_WIDESCREEN) = 1;
+    /* The player's choice is the port's (game_widescreen, 16:9 by default), not the save card's:
+     * the byte taking another value at boot or in the frames after a card read (a save's settings
+     * arriving, made before or by another player) is put back; any other change is the player's
+     * own, in Game Settings, and kept. */
+    static int widescreen_seen = -1;
+    static uint32_t card_reads_seen;
+    static unsigned card_read_until;
+    const uint32_t reads = openrac_game_card_reads();
+    if (reads != card_reads_seen) {
+        card_reads_seen = reads;
+        card_read_until = frame + 180;
+    }
+    const int byte = GREF(uint8_t, GAME_WIDESCREEN) != 0;
+    if (byte != widescreen_seen) {
+        if (widescreen_seen < 0 || frame <= card_read_until) {
+            GREF(uint8_t, GAME_WIDESCREEN) = (uint8_t)openrac_game_widescreen_setting();
+        } else {
+            openrac_game_set_widescreen_setting(byte);
+        }
+        widescreen_seen = GREF(uint8_t, GAME_WIDESCREEN) != 0;
     }
     const int wide = GREF(uint8_t, GAME_WIDESCREEN) != 0;
     openrac_game_picture_4_3(!wide);
