@@ -182,6 +182,13 @@ void Envelope::run() {
 
             break;
         case EnvelopePhase::Sustain:
+            // A falling sustain that reaches silence ends the voice, as on the console: otherwise a
+            // looped sample would hold its voice, silent, until a key off that may never come.
+            if (!m_shape.sustain_rises && m_level <= kSilent) {
+                stop();
+                break;
+            }
+
             m_level = std::clamp(m_level, 0.0f, 1.0f);
             break;
         case EnvelopePhase::Release:

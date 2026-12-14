@@ -61,7 +61,7 @@ struct EnvelopeShape {
     EnvelopeSegment attack;      // from 0 up to full
     EnvelopeSegment decay;       // down to the sustain level
     float sustain_level = 1.0f;  // the level the decay ends at, 0..1
-    EnvelopeSegment sustain;     // until the key off: up or down, never past full or 0
+    EnvelopeSegment sustain;     // until the key off: up, or down to silence, which ends the voice
     bool sustain_rises = false;  // the sustain moves up rather than down
     EnvelopeSegment release;     // down to silence, which ends the voice
 };
