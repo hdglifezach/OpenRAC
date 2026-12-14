@@ -412,6 +412,13 @@ public:
 
     bool frames_between_without_camera() const override { return true; }
 
+    // The screen-effect kickers resident in VU1 from boot (retail VU1 micro memory 0x7D0 to 0x7EB):
+    // 0x7D0 resets the cursor, 0x7D2 kicks an A+D packet, 0x7D6 a row of tag.w sprites. The bloom's
+    // downsample pyramid (blocks 0x3780, 0x3B80, 0x3F80) is drawn only by them.
+    std::optional<KickPrograms> kick_programs() const override {
+        return KickPrograms{0x7D0, 0x7D2, 0x7D6};
+    }
+
     std::uint32_t draw_buffer_block() const override { return 0x1E80u; }
 
     std::uint32_t moby_joint_cache() const override { return 0x58u; }

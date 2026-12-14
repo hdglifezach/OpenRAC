@@ -372,6 +372,18 @@ public:
 
     virtual std::optional<StripCutProgram> strip_cut_program() const { return std::nullopt; }
 
+    // The VU1 programs that only XGKICK GS packets the game unpacked (screen effects drawn from
+    // the frame's own picture), in instructions: `reset` sets the packet cursor (vi14) to 0,
+    // `packet` kicks the A+D packet at the cursor and steps past it, `strips` kicks a row of
+    // sprites stepped from one start vertex (the 2^23 float bias the GS reads as integers). The
+    // port runs no VU1 code, so the 2D path runs these itself (frame.cpp, direct_packets). None
+    // for a game whose programs the port does not know.
+    struct KickPrograms {
+        std::uint32_t reset = 0, packet = 0, strips = 0;
+    };
+
+    virtual std::optional<KickPrograms> kick_programs() const { return std::nullopt; }
+
     // Returns the position anchor of an active particle record, or 0 for world-space particles.
     // Attached sprites can follow it from their first frame, before their slot has any history.
     [[nodiscard]] virtual std::uint32_t particle_attachment(std::span<const std::uint8_t>) const {
