@@ -386,6 +386,17 @@ TickDisplayList capture_display_list(
     return list;
 }
 
+// VU1 micro memory as every list's MPGs have left it (kept across lists: a game uploads some
+// programs once, at boot or a level's load).
+std::array<std::uint32_t, 0x4000 / 4> g_vu1_micro{};
+
+// Whether VU1 holds `programs`' code now (GameProfile::KickPrograms::code).
+bool kick_code_loaded(const host::GameProfile::KickPrograms& programs) {
+    const std::size_t at = std::size_t{programs.reset} * 2;
+    return !programs.code.empty() && at + programs.code.size() <= g_vu1_micro.size()
+           && std::equal(programs.code.begin(), programs.code.end(), g_vu1_micro.begin() + at);
+}
+
 // VU1 data memory as the list's UNPACKs leave it, and the kick programs (GameProfile::kick_programs)
 // run on it: the port runs no VU1 code, and Deadlocked draws its bloom's downsample pyramid only
 // through these (retail GS dump: FRAME 0x1BC/0x1DC/0x1FC sprites before the 0x1DF glow).
@@ -1072,6 +1083,11 @@ void direct_packets(
             if (covering && at + size <= vif.size()) {
                 draw_coverage::program(imm, {vif.data() + at, size});
             }
+            if (at + size <= vif.size()) {
+                const std::size_t to = std::size_t{imm & 0x7FF} * 8;
+                const std::size_t n = std::min(size, g_vu1_micro.size() * 4 - to);
+                std::memcpy(reinterpret_cast<std::uint8_t*>(g_vu1_micro.data()) + to, vif.data() + at, n);
+            }
             at += size;
         } else if (command == 0x50 || command == 0x51) {
             const std::size_t size = std::size_t{imm == 0 ? 65536u : imm} * 16;
@@ -1182,7 +1198,18 @@ void direct_packets(
             // A kick program's packets go into the 2D path where its MSCAL is, each a DIRECT of
             // its own as the game's DIRECTs are.
             std::vector<std::vector<std::uint8_t>> kicked;
-            if (vu1->run(*kick_programs, imm, kicked)) {
+            static int told = -1;
+            const bool loaded = kick_code_loaded(*kick_programs);
+            if (loaded != (told == 1) && (imm & 0xFFFF) >= kick_programs->reset
+                && (imm & 0xFFFF) <= kick_programs->strips) {
+                told = loaded ? 1 : 0;
+                log::info(
+                    "frame {}: VU1 kick programs {}",
+                    g->index,
+                    loaded ? "loaded: run in the 2D path" : "not loaded: their MSCALs skipped"
+                );
+            }
+            if (loaded && vu1->run(*kick_programs, imm, kicked)) {
                 for (const auto& p : kicked) {
                     if (p.empty()) {
                         continue;

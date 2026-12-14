@@ -416,7 +416,18 @@ public:
     // 0x7D0 resets the cursor, 0x7D2 kicks an A+D packet, 0x7D6 a row of tag.w sprites. The bloom's
     // downsample pyramid (blocks 0x3780, 0x3B80, 0x3F80) is drawn only by them.
     std::optional<KickPrograms> kick_programs() const override {
-        return KickPrograms{0x7D0, 0x7D2, 0x7D6};
+        // VU1 micro memory 0x7D0 to 0x7EA as retail holds it in levels (PCSX2 states, all alike).
+        static constexpr std::uint32_t kCode[] = {
+            0x100E0000, 0x400002FF, 0x8000033C, 0x000002FF, 0x09017000, 0x000002FF, 0x800076FC,
+            0x000002FF, 0x100E7001, 0x400002FF, 0x800173B0, 0x000002FF, 0x80007370, 0x000002FF,
+            0x800D6B30, 0x000002FF, 0x100C6005, 0x000002FF, 0x01EB6801, 0x000002FF, 0x01EC6802,
+            0x000002FF, 0x01E16800, 0x012B593C, 0x03ED0805, 0x012C613C, 0x4B000000, 0x802003AC,
+            0x808D0B3C, 0x01005AE2, 0x808E5B3D, 0x01006322, 0x804E633C, 0x010B5B43, 0x80650BFC,
+            0x010C6383, 0x03ED5801, 0x010B5AC3, 0x03ED6002, 0x010C6303, 0x03ED6803, 0x010B6B43,
+            0x03ED7004, 0x010C7383, 0x12052801, 0x000002FF, 0x80006EFC, 0x000002FF, 0x520507F9,
+            0x000002FF, 0x800D6371, 0x000002FF, 0x100E700A, 0x400002FF,
+        };
+        return KickPrograms{0x7D0, 0x7D2, 0x7D6, kCode};
     }
 
     std::uint32_t draw_buffer_block() const override { return 0x1E80u; }
