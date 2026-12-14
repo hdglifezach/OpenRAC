@@ -1744,10 +1744,69 @@ void wide_world_layer_classification() {
     CHECK(!is_world_layer(s, -1.0f, 1.0f));
 }
 
+// On-screen menu mobys drawn into a scissored/XYOFFSET-shifted preview panel (Deadlocked's
+// Extras > SKINS and Pause > EQUIPMENT) keep the active full-screen buffer size, scissor rect,
+// and normalised XYOFFSET centre shift on their DirectDraw.
+void screen_mobys_capture_xyoffset_and_scissor() {
+    TexturePool textures;
+    GifInterpreter gif(textures);
+    gif.set_screen_mobys(true);
+    // Establish a 512x416 full-screen draw buffer (FRAME fbw=8 fbp=0, SCISSOR 0..511 x 0..415),
+    // then switch XYOFFSET to (0x7910, 0x7320) -> centre (111, 206) and SCISSOR to (25..197, 50..363)
+    // before the moby marker.
+    const std::uint64_t screen_frame = 0x0000000000080000ull;
+    const std::uint64_t full_scissor = 0x019F000001FF0000ull;
+    const std::uint64_t panel_xyoffset = 0x0000732000007910ull;
+    const std::uint64_t panel_scissor = 0x016B003200C50019ull;
+    const std::uint64_t marker = (std::uint64_t{GifInterpreter::kMobyMarker} << 48)
+                                 | (std::uint64_t{1} << 32) | 0x01D0ADC0u;
+    std::vector<std::uint8_t> direct;
+    const auto put64 = [&](std::uint64_t v) {
+        for (int i = 0; i < 8; ++i) {
+            direct.push_back(static_cast<std::uint8_t>((v >> (i * 8)) & 0xFF));
+        }
+    };
+    // GIF tag: NLOOP=5, EOP=1, FLG=0 (PACKED), NREG=1, REGS=0xE (A+D).
+    put64(5ull | (1ull << 15) | (1ull << 60));
+    put64(0xEull);
+    put64(screen_frame);
+    put64(gs::kFrame1);
+    put64(full_scissor);
+    put64(gs::kScissor1);
+    put64(panel_xyoffset);
+    put64(gs::kXyoffset1);
+    put64(panel_scissor);
+    put64(gs::kScissor1);
+    put64(marker);
+    put64(0x7Full);
+    std::vector<std::uint8_t> vif;
+    const std::uint32_t head[4] = {0, 0, 0, 0x50000000u | static_cast<std::uint32_t>(direct.size() / 16)};
+    for (std::uint32_t w : head) {
+        for (int i = 0; i < 4; ++i) {
+            vif.push_back(static_cast<std::uint8_t>((w >> (i * 8)) & 0xFF));
+        }
+    }
+    vif.insert(vif.end(), direct.begin(), direct.end());
+    CHECK(gif.vif(vif));
+    CHECK(gif.draws().size() == 1);
+    if (gif.draws().size() == 1) {
+        const DirectDraw& d = gif.draws()[0];
+        CHECK(d.state.target == 0);
+        CHECK(d.mobys == marker);
+        CHECK(d.screen_buf_w == 512 && d.screen_buf_h == 416);
+        CHECK(d.state.scissor.x0 == 25 && d.state.scissor.x1 == 197);
+        CHECK(d.state.scissor.y0 == 50 && d.state.scissor.y1 == 363);
+        CHECK(near(d.centre_x, (111.0f - 256.0f) / 256.0f));
+        CHECK(near(d.centre_y, -(206.0f - 208.0f) / 208.0f));
+        CHECK(d.clear_depth);
+    }
+}
+
 int main() {
     blend_weights();
     dst_alpha_shader_blends();
     wide_world_layer_classification();
+    screen_mobys_capture_xyoffset_and_scissor();
     item_after_context_two();
     recorded_screen_effect();
     opaque_effects();

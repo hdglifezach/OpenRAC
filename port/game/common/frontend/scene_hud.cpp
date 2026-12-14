@@ -133,6 +133,8 @@ void draw_screen_mobys(
     const Kept& scene,
     std::uint64_t marker,
     const renderer::RenderTarget& target,
+    float offset_x,
+    float offset_y,
     bool clear_depth
 ) {
     const std::uint32_t first = static_cast<std::uint32_t>(marker);
@@ -158,13 +160,21 @@ void draw_screen_mobys(
         gl::glClear(gl::GL_DEPTH_BUFFER_BIT);
     }
 
-    // The frame's projection (scene_frame.cpp's set_camera), from the menu's camera.
+    // The frame's projection (scene_frame.cpp's set_camera), from the menu's camera, shifted to
+    // the active XYOFFSET centre when the menu draws into an inset panel on the main screen.
     const float aspect = camera->tan_half_fov_y > 0.0f
                              ? camera->tan_half_fov_x / camera->tan_half_fov_y
                              : 4.0f / 3.0f;
+    renderer::Mat4 projection = camera->projection(aspect / target.picture_scale_x, 0.05f, 2000.0f);
+    if (offset_x != 0.0f || offset_y != 0.0f) {
+        renderer::Mat4 offset = renderer::identity();
+        offset[12] = offset_x * target.picture_scale_x;
+        offset[13] = offset_y;
+        projection = renderer::multiply(offset, projection);
+    }
     renderer::FrameInput menu;
     menu.camera.view = camera->view();
-    menu.camera.projection = camera->projection(aspect / target.picture_scale_x, 0.05f, 2000.0f);
+    menu.camera.projection = projection;
     menu.camera.position = camera->camera_position;
     renderer::RenderState state{owner.renderer->textures(), target, {}};
     owner.scene.draw_mobys(instances, menu, state);
@@ -249,13 +259,24 @@ void set_target_mobys(SceneFrame& frame) {
             owner, scene, {marker, framebuffer, size, centre_x, centre_y, clear_depth}
         );
     };
-    // Over a world drawn under a menu, the menu's mobys go on the screen at their markers.
-    if (scene.world_under_menu) {
-        frame.input.screen_mobys =
-            [&owner,
-             &scene](std::uint64_t marker, const renderer::RenderTarget& target, bool clear_depth) {
-                draw_screen_mobys(owner, scene, marker, target, clear_depth);
-            };
+    // Over a world drawn under a menu, or when a menu draws an inset 3D preview directly on the
+    // main screen (Deadlocked's Extras > SKINS / Pause > EQUIPMENT), draw those mobys at their
+    // 2D markers in order.
+    const bool has_screen_mobys =
+        scene.world_under_menu
+        || std::ranges::any_of(scene.target_mobys, [](const Kept::TargetMoby& m) {
+               return m.on_screen;
+           });
+    if (has_screen_mobys) {
+        frame.input.screen_mobys = [&owner, &scene](
+                                       std::uint64_t marker,
+                                       const renderer::RenderTarget& target,
+                                       float offset_x,
+                                       float offset_y,
+                                       bool clear_depth
+                                   ) {
+            draw_screen_mobys(owner, scene, marker, target, offset_x, offset_y, clear_depth);
+        };
     }
 }
 

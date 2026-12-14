@@ -426,7 +426,8 @@ void direct_packets(
     // blended half over the first).
     struct Context {
         std::uint64_t tex0 = 0, tex1 = 0, clamp = 0, alpha = 0x44, test = 0, zbuf = 0;
-        bool zbuf_seen = false;
+        std::uint64_t xyoffset = 0, scissor = 0;
+        bool zbuf_seen = false, xyoffset_seen = false, scissor_seen = false;
     };
 
     std::array<Context, 2> contexts{};
@@ -488,6 +489,26 @@ void direct_packets(
     };
     // Each context's FRAME width in pixels, as the list sets it (the picture's until it does).
     std::array<std::uint32_t, 2> frame_width{512, 512};
+    const auto is_screen_inset = [&](std::size_t ctx) {
+        if (frame_width[ctx] < 512) {
+            return false;
+        }
+        const Context& c = contexts[ctx];
+        if (c.scissor_seen) {
+            const auto sc = renderer::gs::Scissor::decode(c.scissor);
+            if (sc.x0 > 0 || sc.y0 > 0 || sc.x1 + 1 < 512) {
+                return true;
+            }
+        }
+        if (c.xyoffset_seen) {
+            const auto xy = renderer::gs::Xyoffset::decode(c.xyoffset);
+            const float cx = 2048.0f - static_cast<float>(xy.ofx) / 16.0f;
+            if (std::fabs(cx - 256.0f) > 1.0f) {
+                return true;
+            }
+        }
+        return false;
+    };
     std::size_t image_left = 0;  // IMAGE data a tag announced that runs on into the next DIRECT
     // The scenery markers bracket the strips drawn before the native shrub or moby pass.
     std::optional<std::size_t> strips_at_world;
@@ -550,10 +571,12 @@ void direct_packets(
                                 // Mobys drawn while the frame is a buffer narrower than the
                                 // picture go into a texture (the cockpit screen's Fizzwidget,
                                 // 256 x 256 at page 0x1DF), whatever their camera's field of view.
+                                const std::size_t ctx = static_cast<std::size_t>((reg_prim >> 9) & 1);
                                 decoded.texture_mobys.push_back(
                                     {static_cast<std::uint32_t>(value),
                                      static_cast<std::uint32_t>(value >> 32) & 0xFFFFu,
-                                     frame_width[(reg_prim >> 9) & 1] < 512}
+                                     frame_width[ctx] < 512,
+                                     is_screen_inset(ctx)}
                                 );
                             }
                             if ((value >> 48) == OPENRAC_EFFECT_QUAD_MARKER) {
@@ -603,6 +626,16 @@ void direct_packets(
                         case 0x14:
                         case 0x15:
                             contexts[(address & 0xFF) - 0x14].tex1 = value;
+                            break;
+                        case 0x18:
+                        case 0x19:
+                            contexts[(address & 0xFF) - 0x18].xyoffset = value;
+                            contexts[(address & 0xFF) - 0x18].xyoffset_seen = true;
+                            break;
+                        case 0x40:
+                        case 0x41:
+                            contexts[(address & 0xFF) - 0x40].scissor = value;
+                            contexts[(address & 0xFF) - 0x40].scissor_seen = true;
                             break;
                         case 0x00:
                             reg_prim = value;
@@ -707,11 +740,15 @@ void direct_packets(
                     if (decoded.moby_marker == SIZE_MAX) {
                         decoded.moby_marker = gif.size();
                     }
-                    decoded.texture_mobys.push_back(
-                        {static_cast<std::uint32_t>(c.value),
-                         static_cast<std::uint32_t>(c.value >> 32) & 0xFFFFu,
-                         frame_width[(reg_prim >> 9) & 1] < 512}
-                    );
+                    {
+                        const std::size_t ctx = static_cast<std::size_t>((reg_prim >> 9) & 1);
+                        decoded.texture_mobys.push_back(
+                            {static_cast<std::uint32_t>(c.value),
+                             static_cast<std::uint32_t>(c.value >> 32) & 0xFFFFu,
+                             frame_width[ctx] < 512,
+                             is_screen_inset(ctx)}
+                        );
+                    }
                     break;
                 case renderer::FrameOp::Strip: {
                     // A native strip (openrac_frame_strip): its material and vertices as recorded,
@@ -2001,6 +2038,11 @@ TickMobys pose_mobys(
                        && address < m.first + m.count * 0x100u;
             });
         };
+        const auto marked_inset = [&](std::uint32_t address) {
+            return std::ranges::any_of(texture_mobys, [&](const MarkedMobys& m) {
+                return m.inset && address >= m.first && address < m.first + m.count * 0x100u;
+            });
+        };
         const bool narrow_buffers = g->render.profile->own_mobys_into_narrow_buffers();
         for (const State::MobyCamera& entry : g->moby_cameras) {
             OwnCameraLayer layer =
@@ -2009,6 +2051,9 @@ TickMobys pose_mobys(
                     : own_camera_layer(
                           entry.camera.tan_half_fov_x, zoom, frame_focal[0] > 0.0f, under_menu
                       );
+            if (layer == OwnCameraLayer::World && marked_inset(entry.address)) {
+                layer = OwnCameraLayer::Screen;
+            }
             // A moby first drawn this tick, which the list (a tick behind) does not show yet: not
             // in the world this frame. Its layer is known from the next list. Placed in the world,
             // Fizzwidget showed for a frame as a head over the ship's canopy where level 0's closing

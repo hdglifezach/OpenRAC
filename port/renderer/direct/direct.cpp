@@ -127,7 +127,9 @@ std::string test_text(const gs::Test& t) {
 
 GifInterpreter::GifInterpreter(TexturePool& textures, DirectConfig config)
     : m_textures(textures),
-      m_config(config) {
+      m_config(config),
+      m_screen_buf_width(static_cast<std::uint16_t>(config.screen_width)),
+      m_screen_buf_height(static_cast<std::uint16_t>(config.screen_height)) {
     // What the game's draw environment sets up (RENDERER.md section 5): the
     // picture centred at (2048, 2048) of the chip's coordinate space, the
     // whole screen as the scissor, 24-bit depth, the depth test passing.
@@ -162,6 +164,8 @@ void GifInterpreter::clear() {
     m_unclipped = false;
     m_recorded_target = 0;
     m_recorded_scissor_set = false;
+    m_screen_buf_width = static_cast<std::uint16_t>(m_config.screen_width);
+    m_screen_buf_height = static_cast<std::uint16_t>(m_config.screen_height);
     m_error.clear();
 }
 
@@ -587,9 +591,19 @@ void GifInterpreter::write_register(std::uint8_t address, std::uint64_t value) {
             break;
         case gs::kScissor1:
             c1.scissor = gs::Scissor::decode(value);
+            if (!is_offscreen(c1.frame) && c1.scissor.x0 == 0 && c1.scissor.y0 == 0
+                && c1.scissor.x1 + 1 >= 256 && c1.scissor.y1 + 1 >= 200) {
+                m_screen_buf_width = static_cast<std::uint16_t>(c1.scissor.x1 + 1);
+                m_screen_buf_height = static_cast<std::uint16_t>(c1.scissor.y1 + 1);
+            }
             break;
         case gs::kScissor2:
             c2.scissor = gs::Scissor::decode(value);
+            if (!is_offscreen(c2.frame) && c2.scissor.x0 == 0 && c2.scissor.y0 == 0
+                && c2.scissor.x1 + 1 >= 256 && c2.scissor.y1 + 1 >= 200) {
+                m_screen_buf_width = static_cast<std::uint16_t>(c2.scissor.x1 + 1);
+                m_screen_buf_height = static_cast<std::uint16_t>(c2.scissor.y1 + 1);
+            }
             break;
         case gs::kAlpha1:
             c1.alpha = gs::Alpha::decode(value);
@@ -1429,12 +1443,30 @@ void GifInterpreter::moby_draw(std::uint64_t value) {
 
         m_draws.push_back(d);
     } else if (m_screen_mobys) {
-        // A menu's mobys on the screen over a world drawn under it: the first of the frame
-        // clear the world's depth, the others share theirs.
+        // A menu's mobys on the screen (over a world drawn under it, or into a scissored/offset
+        // preview panel on the main screen): the first of the frame clear depth, the others share
+        // theirs. Preserve the active SCISSOR and XYOFFSET projection centre shift.
         DirectDraw d;
 
         d.first = static_cast<std::uint32_t>(m_vertices.size());
         d.mobys = value;
+        d.state.scissor = {
+            context().scissor.x0,
+            context().scissor.x1,
+            context().scissor.y0,
+            context().scissor.y1,
+        };
+        d.screen_buf_w = m_screen_buf_width;
+        d.screen_buf_h = m_screen_buf_height;
+        const float half_w = 0.5f * static_cast<float>(d.screen_buf_w);
+        const float half_h = 0.5f * static_cast<float>(d.screen_buf_h);
+        if (half_w > 0.0f && half_h > 0.0f
+            && (context().xyoffset.ofx != 0 || context().xyoffset.ofy != 0)) {
+            const float cx = 2048.0f - static_cast<float>(context().xyoffset.ofx) / 16.0f;
+            const float cy = 2048.0f - static_cast<float>(context().xyoffset.ofy) / 16.0f;
+            d.centre_x = (cx - half_w) / half_w;
+            d.centre_y = -(cy - half_h) / half_h;
+        }
         d.clear_depth = std::none_of(m_draws.begin(), m_draws.end(), [](const DirectDraw& o) {
             return o.mobys != 0 && o.state.target == 0;
         });
@@ -4272,11 +4304,45 @@ void DirectRenderer::draw(const DirectDraw& d, RenderState& render_state) {
             glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
             glActiveTexture(GL_TEXTURE0);
         } else if (m_frame != nullptr && m_frame->screen_mobys && s.target == 0) {
-            // A menu's mobys on the screen, over the world drawn under it.
+            // A menu's mobys on the screen, over the world drawn under it or inside a scissored
+            // preview box on the main screen.
             glBindFramebuffer(GL_FRAMEBUFFER, render_state.target.framebuffer);
             glViewport(0, 0, render_state.target.width, render_state.target.height);
-            glDisable(GL_SCISSOR_TEST);
-            m_frame->screen_mobys(d.mobys, render_state.target, d.clear_depth);
+            const int buf_w = d.screen_buf_w != 0 ? d.screen_buf_w : m_config.screen_width;
+            const int buf_h = d.screen_buf_h != 0 ? d.screen_buf_h : m_config.screen_height;
+            const bool inset_scissor =
+                s.scissor.x0 > 0 || s.scissor.y0 > 0
+                || (s.scissor.x1 > 0 && static_cast<int>(s.scissor.x1) + 1 < buf_w)
+                || (s.scissor.y1 > 0 && static_cast<int>(s.scissor.y1) + 1 < buf_h);
+            if (inset_scissor) {
+                const int tw = render_state.target.width;
+                const int th = render_state.target.height;
+                const float sx = static_cast<float>(tw) / static_cast<float>(buf_w);
+                const float sy = static_cast<float>(th) / static_cast<float>(buf_h);
+                auto x0 = static_cast<GLint>(std::floor(static_cast<float>(s.scissor.x0) * sx));
+                auto x1 = static_cast<GLint>(std::ceil(static_cast<float>(s.scissor.x1 + 1) * sx));
+                const float k = render_state.target.picture_scale_x;
+                if (k < 1.0f) {
+                    const float middle = 0.5f * static_cast<float>(tw);
+                    x0 = static_cast<GLint>(
+                        std::floor(middle + (static_cast<float>(s.scissor.x0) * sx - middle) * k)
+                    );
+                    x1 = static_cast<GLint>(
+                        std::ceil(middle + (static_cast<float>(s.scissor.x1 + 1) * sx - middle) * k)
+                    );
+                }
+                const auto y0 =
+                    static_cast<GLint>(std::lround(static_cast<float>(s.scissor.y0) * sy));
+                const auto y1 =
+                    static_cast<GLint>(std::lround(static_cast<float>(s.scissor.y1 + 1) * sy));
+                glEnable(GL_SCISSOR_TEST);
+                glScissor(x0, th - y1, std::max(0, x1 - x0), std::max(0, y1 - y0));
+            } else {
+                glDisable(GL_SCISSOR_TEST);
+            }
+            m_frame->screen_mobys(
+                d.mobys, render_state.target, d.centre_x, d.centre_y, d.clear_depth
+            );
             glDisable(GL_CULL_FACE);
             glDisable(GL_SCISSOR_TEST);
             use_program(m_masked);
@@ -4688,6 +4754,8 @@ void DirectRenderer::flush(RenderState& state, bool background) {
                     r.draw->mobys,
                     r.draw->centre_x,
                     r.draw->centre_y,
+                    r.draw->screen_buf_w,
+                    r.draw->screen_buf_h,
                     r.draw->clear_depth,
                     r.draw->snapshot,
                     r.draw->screen

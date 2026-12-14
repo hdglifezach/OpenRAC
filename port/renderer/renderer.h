@@ -344,12 +344,19 @@ struct FrameInput {
         bool clear_depth
     )>
         target_mobys;
-    // Mobys a menu drew on the screen over a world drawn under it, with a camera of their own (the
-    // pause menu's frame objects while a party plays, frontend menu_layers.h): at their marker in
-    // the 2D path, called with the marker's value and the frame's target bound; whether its depth
-    // is cleared first (the first of the frame: the world's depth is not theirs). Empty: those
-    // markers are passed over, as the mobys are drawn in the world.
-    std::function<void(std::uint64_t marker, const RenderTarget& target, bool clear_depth)>
+    // Mobys a menu drew on the screen over a world drawn under it, or into a scissored/offset
+    // preview panel on the main screen (Deadlocked's Extras > SKINS / Pause > EQUIPMENT): at their
+    // marker in the 2D path, called with the marker's value, the frame's target bound, the
+    // normalised projection centre offset derived from XYOFFSET (0, 0 when centred), and whether
+    // its depth is cleared first. Empty: those markers are passed over, as the mobys are drawn in
+    // the world.
+    std::function<void(
+        std::uint64_t marker,
+        const RenderTarget& target,
+        float offset_x,
+        float offset_y,
+        bool clear_depth
+    )>
         screen_mobys;
     // The colour the target is cleared to (RGBA).
     std::array<float, 4> clear_colour{0.0f, 0.0f, 0.0f, 1.0f};

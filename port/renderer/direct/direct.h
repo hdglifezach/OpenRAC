@@ -193,8 +193,10 @@ struct DirectDraw {
     // Not 0: no vertices, the mobys a moby marker names, drawn into state.target here
     // (FrameInput::target_mobys), about the target's centre (its XYOFFSET's 2048), in its pixels.
     std::uint64_t mobys = 0;
-    // The mobys' centre in the target's pixels.
+    // The mobys' centre in the target's pixels (off-screen) or normalised projection offset (on-screen).
     float centre_x = 0.0f, centre_y = 0.0f;
+    // Full-screen buffer dimensions active when an on-screen moby marker was recorded (0 = config default).
+    std::uint16_t screen_buf_w = 0, screen_buf_h = 0;
     // The first mobys since the target was last drawn into otherwise (a new panel): its depth is
     // cleared first. Mobys drawn one after another (Ratchet, then the Clank on his back) share it.
     bool clear_depth = false;
@@ -486,6 +488,8 @@ private:
     // set_ui_quads; not owned.
     std::span<const UiQuad> m_ui_quads{};
     bool m_screen_mobys = false;       // set_screen_mobys
+    std::uint16_t m_screen_buf_width = 512;
+    std::uint16_t m_screen_buf_height = 448;
     bool m_over_world = false;         // set_over_world
     bool m_over_last_picture = false;  // set_over_last_picture
     bool m_glyph = false;              // native_quad: drawing a glyph

@@ -223,6 +223,9 @@ struct MarkedMobys {
     std::uint32_t first = 0;
     std::uint32_t count = 0;
     bool narrow = false;
+    // Drawn on the full-width screen buffer into a scissored or XYOFFSET-shifted panel (Deadlocked's
+    // Extras > SKINS and Pause > EQUIPMENT 3D previews): drawn inline at its 2D splice point.
+    bool inset = false;
 };
 
 struct DecodedDisplayList {
