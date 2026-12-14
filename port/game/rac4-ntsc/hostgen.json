@@ -543,6 +543,7 @@
       "func_L00_005B1518": "int (int, int, int, int, int, unsigned long long, float, float, float, float)",
       "func_0044A410": "int (int, int, int, int, int, unsigned long long, int, float, float, float, float)",
       "func_L01_0054BBA0": "int (int, int, int, int, int, unsigned long long, int, float, float, float, float)",
+      "func_L00_005B16F0": "int (int, int, int, int, int, unsigned long long, int, float, float, float, float)",
       "func_0044A5C8": "int (int, int, int, int, int, unsigned long long, int, float, float, float, float)",
       "func_L00_005B18A8": "int (int, int, int, int, int, unsigned long long, int, float, float, float, float)",
       "func_0044A7D0": "int (int, int, int, int, int, unsigned long long, unsigned long long, int, float, float, float, float, float, float)",
