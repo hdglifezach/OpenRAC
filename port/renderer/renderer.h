@@ -369,6 +369,11 @@ struct FrameInput {
     // Clamp world depth through the temporal resolve. Normal depth can then push the near
     // plane out for finer precision while closer geometry still draws at the nearest depth.
     bool depth_clamp = false;
+    // The world's passes and the effects write their alpha into the frame. Off for a game whose
+    // draws keep the frame's alpha (GS FRAME mask) for its own destination-alpha passes:
+    // Deadlocked's Battledome glow (Cs * Ad + Cd over the frame) read the world's alpha as its
+    // mask and flooded the arena green.
+    bool world_alpha = true;
     // Called with the target as drawn before the HUD's renderer (the world, without the 2D over
     // it): what a copy of the frame the game reads back should hold.
     std::function<void(const RenderTarget&)> before_hud;

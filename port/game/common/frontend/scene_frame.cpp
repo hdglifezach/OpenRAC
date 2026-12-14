@@ -413,6 +413,8 @@ void set_camera(SceneFrame& frame) {
     camera.target_id = state.camera_target_id;
     // Push the near plane out for Normal depth only when clamping preserves closer geometry.
     input.depth_clamp = !renderer::precise_depth() && gl::depth_clamp_available();
+    // Deadlocked's world leaves the frame's alpha to its destination-alpha passes.
+    input.world_alpha = !g->render.game.starts_with("rac4-");
     const float near_z = input.depth_clamp ? 0.25f : 0.05f;
     // The game's frustum: its horizontal and vertical tangents as the game set them (the frame is
     // the TV's 4:3, which they were made for), not the window's shape. A wider picture keeps the

@@ -215,7 +215,12 @@ void EffectRenderer::draw_prepared(
 
             const AlphaTest test = set->native ? set->material.alpha_test
                                                : alpha_test_from_gs(gs::Test::decode(set->test));
-            const std::uint8_t writes = set->native ? set->material.colour_writes : kWriteColour;
+            // A game that keeps the frame's alpha for its own destination-alpha passes
+            // (FrameInput::world_alpha) gets no alpha from the effects either.
+            const std::uint8_t writes = static_cast<std::uint8_t>(
+                (set->native ? set->material.colour_writes : kWriteColour)
+                & (input.world_alpha ? kWriteColour : kWriteColour & ~kWriteAlpha)
+            );
 
             // The untextured and dst-blend shaders keep the alpha test in their source too (they
             // are not built with EffectStaticControls).

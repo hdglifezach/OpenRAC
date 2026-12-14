@@ -2237,6 +2237,11 @@ void LevelScene::draw_visible_layer(
             }
         }
     };
+    // A world that keeps the frame's alpha (FrameInput::world_alpha) writes colour only.
+    const bool alpha_off = !input.world_alpha;
+    if (alpha_off) {
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
+    }
     glActiveTexture(GL_TEXTURE0 + kLightUnit);
     glBindTexture(GL_TEXTURE_2D, m_lights);
     if (palettes || colour_batch) {
@@ -2566,7 +2571,7 @@ void LevelScene::draw_visible_layer(
                 if (depth_copies) {
                     // A depth-only copy (blend 6) writes no colour.
                     const GLboolean writes = g.blend == 6 ? GL_FALSE : GL_TRUE;
-                    glColorMask(writes, writes, writes, writes);
+                    glColorMask(writes, writes, writes, writes && !alpha_off);
                 }
                 if (effects && !opaque_fragment) {
                     // Additive: the shader writes Cs * As (mesh.frag, effect_additive).
@@ -2940,7 +2945,7 @@ void LevelScene::draw_visible_layer(
     glDisable(GL_BLEND);
     glDepthMask(GL_TRUE);
     // The colour writes the copies turned off come back on.
-    if (depth_copies) {
+    if (depth_copies || alpha_off) {
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     }
     glDepthFunc(GL_GEQUAL);
