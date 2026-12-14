@@ -1046,7 +1046,8 @@
       "func_L01_00453820": "float (int)",
       "func_L01_00453930": "int (int)",
       "func_L01_003EE950": "float (int)",
-      "func_L02_004CF710": "float (int)"
+      "func_L02_004CF710": "float (int)",
+      "func_L00_00688B08": "float (unsigned long long, unsigned long long, int, int, float, float, float, float)"
     },
     "signature_allow": {
       "func_0015AC30": "sweep 2026-12-11 batch 1 baseline, not reviewed yet: reads 8 integer and 0 float argument registers, its signature takes 0 and 0",
