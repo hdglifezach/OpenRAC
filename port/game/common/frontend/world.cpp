@@ -1399,6 +1399,18 @@ std::uint32_t particle_texture(
         g->particle_textures_for = g->render.renderer.get();
     }
     std::span<const std::uint8_t> indices = ram.subspan(pixels, kSide * kSide);
+    // A PSMCT16 palette (Deadlocked's particle table can say so) is half the size.
+    const std::uint8_t cpsm = clut_psm & 0x0F;
+    const std::span<const std::uint8_t> colours = ram.subspan(clut, cpsm == 0 ? 1024 : 512);
+    // Known by the bytes as they lie in memory, before any unswizzling: every particle of every
+    // frame asks, and a texture already made must cost no more than these two hashes.
+    const std::uint64_t id =
+        (renderer::hash_bytes(indices.data(), indices.size())
+         ^ (renderer::hash_bytes(colours.data(), colours.size()) * 0x9E3779B97F4A7C15ull))
+        + clut_psm;
+    if (const auto found = g->particle_textures.find(id); found != g->particle_textures.end()) {
+        return found->second;
+    }
     // Pixels kept as the PSMCT32 rectangle they are uploaded as (Deadlocked's): read back as PSMT8
     // through the chip's block and column layouts (PSMCT32 buffer width 1, PSMT8 width 2).
     std::vector<std::uint8_t> unswizzled;
@@ -1410,16 +1422,6 @@ std::uint32_t particle_texture(
         if (unswizzled.size() == kSide * kSide) {
             indices = unswizzled;
         }
-    }
-    // A PSMCT16 palette (Deadlocked's particle table can say so) is half the size.
-    const std::uint8_t cpsm = clut_psm & 0x0F;
-    const std::span<const std::uint8_t> colours = ram.subspan(clut, cpsm == 0 ? 1024 : 512);
-    const std::uint64_t id =
-        (renderer::hash_bytes(indices.data(), indices.size())
-         ^ (renderer::hash_bytes(colours.data(), colours.size()) * 0x9E3779B97F4A7C15ull))
-        + clut_psm;
-    if (const auto found = g->particle_textures.find(id); found != g->particle_textures.end()) {
-        return found->second;
     }
     const renderer::gs::Texa texa{0, false, 0x80};
     const std::vector<std::uint32_t> palette = renderer::clut_csm1(colours, cpsm, 16, 256, texa);
