@@ -44,6 +44,7 @@
 #include "renderer/effects/haze.h"
 #include "renderer/effects/photo_dof.h"
 #include "renderer/effects/screen_effect.h"
+#include "renderer/effects/screen_effect.h"
 #include "renderer/effects/shadows.h"
 #include "renderer/gl/framebuffer.h"
 #include "renderer/renderer.h"
@@ -337,6 +338,7 @@ struct SceneRenderState {
     enhanced::AgxPreview agx;
     renderer::Haze haze;
     renderer::PhotoDof photo_dof;
+    renderer::ScreenEffects interlace_look;  // The interlaced picture's last pass over the frame.
     renderer::FrameBuffer frame;
     // The last frame the game drew its world in, for menus and background readbacks.
     renderer::FrameBuffer last_world;

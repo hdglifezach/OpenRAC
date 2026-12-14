@@ -226,6 +226,7 @@ constexpr int kGameOptionLimit = 1'000'000;
 constexpr const char* kDisplayMode[] = {"windowed", "borderless"};
 constexpr const char* kAspect[] = {"4:3", "16:10", "16:9", "21:9", "32:9", "window", "custom"};
 constexpr const char* kHud[] = {"centre", "edges"};
+constexpr const char* kInterlaceLook[] = {"follow", "off"};
 constexpr const char* kGtaoQuality[] = {"low", "performance", "quality"};
 constexpr const char* kBlurQuality[] = {"performance", "quality"};
 constexpr const char* kTextureFilter[] = {"normal", "edge-aware"};
@@ -504,6 +505,8 @@ void load(const std::filesystem::path& file) {
             known = parse_pair(value, ':', s.aspect_custom_x, s.aspect_custom_y);
         } else if (key == "hud") {
             known = parse(value, kHud, s.hud);
+        } else if (key == "interlace_look") {
+            known = parse(value, kInterlaceLook, s.interlace_look);
         } else if (key == "gameplay_fov") {
             known = parse_int(value, kMinGameplayFov, kMaxGameplayFov, s.gameplay_fov);
             // Snap preferences saved before the slider used five-point steps.
@@ -896,6 +899,7 @@ void write_picture(std::ostream& out, const Settings& s) {
     out << "aspect = " << kAspect[static_cast<int>(s.aspect)] << "\n"
         << "aspect_custom = " << s.aspect_custom_x << ":" << s.aspect_custom_y << "\n"
         << "hud = " << kHud[static_cast<int>(s.hud)] << "\n"
+        << "interlace_look = " << kInterlaceLook[static_cast<int>(s.interlace_look)] << "\n"
         << "gameplay_fov = " << s.gameplay_fov << "\n"
         << "render_scale = " << s.render_scale << "\n"
         << "msaa = " << s.msaa << "\n"
@@ -1212,6 +1216,11 @@ const char* name(Aspect aspect) {
 const char* name(Hud hud) {
     constexpr const char* names[] = {"Centre", "Edges"};
     return names[std::min<int>(static_cast<int>(hud), 1)];
+}
+
+const char* name(InterlaceLook look) {
+    constexpr const char* names[] = {"Follow the game", "Off"};
+    return names[std::min<int>(static_cast<int>(look), 1)];
 }
 
 const char* name(VSync vsync) {

@@ -86,6 +86,11 @@ extern std::chrono::steady_clock::time_point g_next_frame;
 // whose code has 50 Hz built in and no such mode (Going Commando's PAL, hostgen.json "tick_rate").
 int tick_rate();
 
+// Whether the game's video mode is interlaced (openrac_game_set_video_mode): true until the game
+// says otherwise, as the console starts. Set on the game's thread, read by the frame's.
+bool interlaced();
+void set_interlaced(bool on);
+
 // Ends the run's records: OPENRAC_REACH's file written, the functions without C that were reached
 // logged, and the frame count. main has it run at exit.
 void finish();

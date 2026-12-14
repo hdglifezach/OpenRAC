@@ -693,8 +693,16 @@ bool draw_world(SceneFrame& frame) {
                 );
             };
         }
+        // The console's interlaced picture, over the whole finished frame: only while the game is
+        // in an interlaced video mode and the player has not turned the look off, and not on a
+        // tick drawn over the last picture (which already has it).
+        const bool interlaced = graphics.interlace_look == settings::InterlaceLook::Follow
+                                && program::interlaced() && !owner.overdraw;
         if (!split) {
             owner.renderer->render(input, target);
+            if (interlaced) {
+                owner.interlace_look.interlace(target, renderer::readable(target));
+            }
             // Photo mode's large photo, from the frame as drawn.
             if (photo && photo->shot) {
                 capture_photo(owner.frame, *photo->shot);
@@ -728,6 +736,9 @@ bool draw_world(SceneFrame& frame) {
         owner.renderer->render(input, target);
         for (const auto& [bucket, enabled] : world_buckets) {
             bucket->enabled = enabled;
+        }
+        if (interlaced) {
+            owner.interlace_look.interlace(target, renderer::readable(target));
         }
         return true;
     }

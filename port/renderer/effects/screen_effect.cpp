@@ -23,11 +23,15 @@ using namespace openrac::gl;
 namespace {
 
 // The shader's passes (screen_effect.frag `mode`).
-constexpr int kCopy = 0;      // the frame, tinted, its pixels under the threshold left black
-constexpr int kBlur = 1;      // a 3 x 3 binomial blur, from four bilinear reads
-constexpr int kResample = 2;  // one bilinear read: a size from the next
-constexpr int kAdd = 3;       // the frame with the blurred copy added
-constexpr int kMix = 4;       // the frame mixed toward the blurred copy
+constexpr int kCopy = 0;       // the frame, tinted, its pixels under the threshold left black
+constexpr int kBlur = 1;       // a 3 x 3 binomial blur, from four bilinear reads
+constexpr int kResample = 2;   // one bilinear read: a size from the next
+constexpr int kAdd = 3;        // the frame with the blurred copy added
+constexpr int kMix = 4;        // the frame mixed toward the blurred copy
+constexpr int kInterlace = 5;  // the interlaced look: lines blended, every other one darker
+
+// The game's picture height in lines, the scale the interlaced look works at.
+constexpr float kGameLines = 448.0f;
 
 // The game's units: a colour or alpha of 0x80 is 1.0.
 constexpr float kUnit = 128.0f;
@@ -90,6 +94,41 @@ void ScreenEffects::release() {
 }
 
 bool ScreenEffects::prepare(int width, int height) {
+    // The program, vertex array and frame copy come first.
+    if (!prepare_frame(width, height)) {
+        return false;
+    }
+
+    std::string error;
+    int w = width, h = height;
+
+    // Each size is half the one before it, down to one pixel.
+    for (Level& level : m_levels) {
+        w = std::max(1, w / 2);
+        h = std::max(1, h / 2);
+
+        // Each size is made again only when the target's changes.
+        if (level.width() == w && level.height() == h) {
+            continue;
+        }
+
+        // A size has two buffers, so each pass reads one and writes the other.
+        for (FrameBuffer& buffer : level.buffers) {
+            // A buffer that cannot be made turns the effects off.
+            if (!buffer.create_colour(w, h, error)) {
+                log::error("Screen effects disabled: {}", error);
+                m_failed = true;
+                return false;
+            }
+        }
+
+        level.current = 0;
+    }
+
+    return true;
+}
+
+bool ScreenEffects::prepare_frame(int width, int height) {
     std::string error;
 
     // The program is built once, at the first effect.
@@ -124,31 +163,6 @@ bool ScreenEffects::prepare(int width, int height) {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, static_cast<GLint>(GL_CLAMP_TO_EDGE));
         m_frame_width = width;
         m_frame_height = height;
-    }
-
-    int w = width, h = height;
-
-    // Each size is half the one before it, down to one pixel.
-    for (Level& level : m_levels) {
-        w = std::max(1, w / 2);
-        h = std::max(1, h / 2);
-
-        // Each size is made again only when the target's changes.
-        if (level.width() == w && level.height() == h) {
-            continue;
-        }
-
-        // A size has two buffers, so each pass reads one and writes the other.
-        for (FrameBuffer& buffer : level.buffers) {
-            // A buffer that cannot be made turns the effects off.
-            if (!buffer.create_colour(w, h, error)) {
-                log::error("Screen effects disabled: {}", error);
-                m_failed = true;
-                return false;
-            }
-        }
-
-        level.current = 0;
     }
 
     return true;
@@ -217,6 +231,55 @@ void ScreenEffects::copy_frame(const RenderTarget& target, unsigned readable) {
     glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
 }
 
+void ScreenEffects::begin_passes() {
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_STENCIL_TEST);
+    glDisable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_SCISSOR_TEST);
+    glDepthMask(GL_FALSE);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    // The 2D renderer's samplers would override the copies' own linear, clamped reads.
+    glBindSampler(0, 0);
+    glBindSampler(1, 0);
+    glBindVertexArray(m_vao);
+    m_shader.use();
+    glUniform1i(m_shader.uniform("tex_T0"), 0);
+    glUniform1i(m_shader.uniform("tex_T1"), 1);
+}
+
+void ScreenEffects::interlace(const RenderTarget& target, unsigned readable) {
+    // A program that would not build, or nothing to draw over, draws nothing.
+    if (m_failed || target.width <= 0 || target.height <= 0) {
+        return;
+    }
+
+    glActiveTexture(GL_TEXTURE0);
+
+    // prepare_frame() logs creation failures and latches them until release().
+    if (!prepare_frame(target.width, target.height)) {
+        return;
+    }
+
+    const stats::Scope timing("Interlace look", stats::kGpu);
+
+    copy_frame(target, readable);
+    begin_passes();
+    glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
+    glViewport(0, 0, target.width, target.height);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, m_frame);
+    glUniform1i(m_shader.uniform("mode"), kInterlace);
+    glUniform1f(m_shader.uniform("lines"), kGameLines);
+    const RasterTexture reads[]{{m_frame}};
+
+    raster_pass("interlace look", target, {{}, reads, ColourAttachments::Colour}, [] {
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+    });
+    glBindVertexArray(0);
+    glDepthMask(GL_TRUE);
+}
+
 void ScreenEffects::apply(
     const ScreenEffect& effect, const RenderTarget& target, unsigned readable
 ) {
@@ -240,20 +303,7 @@ void ScreenEffects::apply(
     // The target as drawn so far: every pass reads this copy, and the last writes the target.
     copy_frame(target, readable);
 
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_STENCIL_TEST);
-    glDisable(GL_BLEND);
-    glDisable(GL_CULL_FACE);
-    glDisable(GL_SCISSOR_TEST);
-    glDepthMask(GL_FALSE);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    // The 2D renderer's samplers would override the copies' own linear, clamped reads.
-    glBindSampler(0, 0);
-    glBindSampler(1, 0);
-    glBindVertexArray(m_vao);
-    m_shader.use();
-    glUniform1i(m_shader.uniform("tex_T0"), 0);
-    glUniform1i(m_shader.uniform("tex_T1"), 1);
+    begin_passes();
     const std::array<float, 4> tint = channels(effect.tint);
 
     glUniform4f(m_shader.uniform("tint"), tint[0], tint[1], tint[2], tint[3]);

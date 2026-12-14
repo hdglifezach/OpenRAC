@@ -6,11 +6,12 @@
 // are the target's (0 to 1); the game's 0x80 = 1.0 units are taken out of the uniforms already.
 uniform sampler2D tex_T0;  // what the pass reads: the frame's copy, or a smaller copy
 uniform sampler2D tex_T1;  // putting back: the blurred half-size copy
-uniform int mode;          // 0 copy, 1 blur, 2 resample, 3 add back, 4 mix back
+uniform int mode;          // 0 copy, 1 blur, 2 resample, 3 add back, 4 mix back, 5 interlace look
 uniform vec4 tint;         // the copy's colour; its alpha scales the frame's alpha
 uniform float threshold;   // the copy keeps a pixel whose alpha times the tint's is above this
 uniform float strength;    // how much of the blurred copy goes back
 uniform vec2 texel;        // one texel of tex_T0, in uv
+uniform float lines;       // interlace look: the game's lines down the picture (448)
 in vec2 uv;
 out vec4 colour;
 void main() {
@@ -26,6 +27,17 @@ void main() {
                          + texture(tex_T0, uv + vec2(-h.x, h.y)) + texture(tex_T0, uv + vec2(h.x, h.y)));
     } else if (mode == 2) {
         colour = texture(tex_T0, uv);
+    } else if (mode == 5) {
+        // The console's interlaced picture on a television: each line blended with its neighbour
+        // (a tent two game lines wide, half the vertical detail) and every other game line a
+        // little darker, a sine so the stripes stay soft at any frame height.
+        float line = 1.0 / lines;
+        vec4 c = texture(tex_T0, uv);
+        vec3 blend = 0.5 * c.rgb + 0.25 * (texture(tex_T0, uv + vec2(0.0, 0.5 * line)).rgb
+                                           + texture(tex_T0, uv - vec2(0.0, 0.5 * line)).rgb);
+        float g = (1.0 - uv.y) * lines;
+        float dark = 0.025 * (1.0 - cos(3.14159265 * (g - 0.5)));
+        colour = vec4(blend * (1.0 - dark), c.a);
     } else {
         // Put back: added (the glow's add of the source times FIX), or mixed by the strength.
         vec4 c = texture(tex_T0, uv);

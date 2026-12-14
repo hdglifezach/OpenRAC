@@ -340,7 +340,9 @@ void openrac_game_set_display(const openrac_game_display* d) {
 // whose code is written for 50 (Going Commando's PAL) ticks 50 (openrac_game.tick_rate).
 void openrac_game_set_video_mode(int interlace, int mode, int field_mode) {
     c_boundary::call("openrac_game_set_video_mode", [&] {
-        // Logged only: the port paces the game at tick_rate() whatever the mode.
+        // Logged, and the interlaced look follows it; the port paces the game at tick_rate()
+        // whatever the mode.
+        set_interlaced(interlace != 0);
         log::info(
             "video mode {:#x} (interlace {}, field mode {}){}",
             mode,

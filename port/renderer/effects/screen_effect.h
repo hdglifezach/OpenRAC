@@ -38,6 +38,10 @@ public:
     // array and textures changed: the caller sets its own again.
     // Resource creation and copies select unit zero; processing owns texture units zero and one.
     void apply(const ScreenEffect& effect, const RenderTarget& target, unsigned readable);
+    // The console's interlaced look over `target` (read through `readable` as for apply()): each
+    // line blended with its neighbour at the game's 448-line scale, with faint scanlines. Leaves
+    // state changed as apply() does.
+    void interlace(const RenderTarget& target, unsigned readable);
     // Frees its GL objects and clears its failure, so the next effect builds them again. The
     // context must be current.
     void release();
@@ -58,6 +62,11 @@ private:
         int height() const { return buffers[0].height(); }
     };
 
+    // Builds the program and vertex array if needed and sizes the frame's copy to a `width` x
+    // `height` target. False, with the effects off, when one fails.
+    bool prepare_frame(int width, int height);
+    // Sets the state a pass over the whole target draws with.
+    void begin_passes();
     // Builds the program and vertex array if needed and sizes the frame's copy and the three
     // levels to a `width` x `height` target. False, with the effects off, when one fails.
     bool prepare(int width, int height);

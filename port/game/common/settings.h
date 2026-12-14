@@ -71,6 +71,13 @@ enum class Hud {
     Count,
 };
 
+// Whether the picture shows the console's interlaced look when the game is in an interlaced mode.
+enum class InterlaceLook {
+    Follow,  // the game's video mode decides: soft, faintly lined lines while it is interlaced
+    Off,     // always the sharp frame
+    Count,
+};
+
 // Whether a frame waits for the display's refresh.
 enum class VSync {
     Off,
@@ -146,6 +153,7 @@ struct Settings {
     int aspect_custom_x = 16;
     int aspect_custom_y = 9;
     Hud hud = Hud::Centre;
+    InterlaceLook interlace_look = InterlaceLook::Follow;
     int gameplay_fov =
         kDefaultGameplayFov;  // Vertical field of view as a percentage of the gameplay camera.
     int render_scale = 100;  // the frame's resolution, as a percentage of the window's picture
@@ -450,6 +458,7 @@ const char* name(FrameCounterPlace place);
 const char* name(DisplayMode mode);
 const char* name(Aspect aspect);
 const char* name(Hud hud);
+const char* name(InterlaceLook look);
 const char* name(VSync vsync);
 const char* name(renderer::TextureFilter filter);
 std::string frame_rate_name(const Settings& settings);

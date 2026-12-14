@@ -953,6 +953,7 @@ void savestate_restored(std::uint64_t tick) {
     g->render.bloom.release();
     g->render.agx.release();
     g->render.haze.release();
+    g->render.interlace_look.release();
     g->render.frame.release();
     g->picture.release();
     g->render.last_world.release();

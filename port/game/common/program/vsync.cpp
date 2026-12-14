@@ -9,6 +9,7 @@
 // docs/port/DEBUGGING.md), and ends the program at --frames or when the window closes (finish,
 // leave).
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <csignal>
@@ -269,6 +270,18 @@ int tick_rate() {
     // The game's own rate where its code has one built in (Going Commando's PAL counts in fiftieths:
     // its 1.2x steps and 1/50 s constants); otherwise 60, a PAL game being kept in its own 60 Hz mode.
     return openrac_game.tick_rate == 50 ? 50 : 60;
+}
+
+namespace {
+std::atomic<bool> g_interlaced{true};  // The game's video mode is interlaced.
+}  // namespace
+
+bool interlaced() {
+    return g_interlaced.load(std::memory_order_relaxed);
+}
+
+void set_interlaced(bool on) {
+    g_interlaced.store(on, std::memory_order_relaxed);
 }
 
 void finish() {
