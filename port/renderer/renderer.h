@@ -381,6 +381,11 @@ struct FrameInput {
     // for a game whose frame alpha the port does not model: Deadlocked's Battledome gas (The Big
     // Sleep), a glow added by the frame's alpha, matches the retail picture at about 0.18.
     float destination_alpha = -1.0f;
+    // The game rebuilds the frame's alpha from its depth buffer before its glow passes (Deadlocked's
+    // Battledome gas): the 2D path weighs a destination-alpha glow by the world's depth under each
+    // pixel (SourceScale::DepthAlpha) instead of by the frame's alpha, falling back to
+    // destination_alpha where the depth is not at hand.
+    bool depth_frame_alpha = false;
     // Called with the target as drawn before the HUD's renderer (the world, without the 2D over
     // it): what a copy of the frame the game reads back should hold.
     std::function<void(const RenderTarget&)> before_hud;

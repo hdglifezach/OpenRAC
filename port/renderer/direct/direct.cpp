@@ -22,6 +22,7 @@
 #include "common/stats.h"
 #include "renderer/frame/raster_pass.h"
 #include "renderer/gl/gl.h"
+#include "renderer/gl/precise_depth.h"
 #include "renderer/textures/interface_run.h"
 #include "renderer_shaders.h"
 
@@ -168,6 +169,7 @@ void GifInterpreter::clear() {
     m_screen_buf_width = static_cast<std::uint16_t>(m_config.screen_width);
     m_screen_buf_height = static_cast<std::uint16_t>(m_config.screen_height);
     m_error.clear();
+    m_depth_copied = false;
 }
 
 void GifInterpreter::carry(std::vector<DirectDraw> draws, std::vector<DirectVertex> vertices) {
@@ -2853,6 +2855,8 @@ void GifInterpreter::ensure_draw() {
         // With ABE set, the context's ALPHA gives the blend.
         if (p.abe) {
             s.blend = blend_from_gs(c.alpha);
+            s.depth_alpha = m_depth_copied && s.blend.enabled
+                            && s.blend.weight == BlendWeight::DestinationAlpha;
         }
 
         s.alpha_test = alpha_test_from_gs(c.test);
@@ -3237,6 +3241,7 @@ void GifInterpreter::emit_sprite(const GsVertex& a, const GsVertex& b) {
         && (context().tex0.psm == gs::kPsmz32 || context().tex0.psm == gs::kPsmz24
             || context().tex0.psm == gs::kPsmz16 || context().tex0.psm == gs::kPsmz16s)
         && (target == m_config.display_block || target == g_draw_buffer_block)) {
+        m_depth_copied = true;
         return;
     }
 
@@ -3777,6 +3782,8 @@ bool DirectRenderer::init(RenderState& state, std::string& error) {
         u.source_fix = p.uniform("source_fix");
         u.clut_remap = p.uniform("clut_remap");
         u.tex_clut = p.uniform("tex_clut");
+        u.tex_depth = p.uniform("tex_depth");
+        u.depth_nf = p.uniform("depth_nf");
     }
 
     m_masked = false;
@@ -3860,6 +3867,18 @@ void DirectRenderer::release() {
         glDeleteVertexArrays(1, &m_vao);
         m_vao = 0;
     }
+
+    if (m_depth_framebuffer != 0) {
+        glDeleteFramebuffers(1, &m_depth_framebuffer);
+        m_depth_framebuffer = 0;
+    }
+
+    if (m_depth_texture != 0) {
+        glDeleteTextures(1, &m_depth_texture);
+        m_depth_texture = 0;
+    }
+
+    m_depth_width = m_depth_height = 0;
 
     // Free each GL object that was made.
     if (m_frame_copy != 0) {
@@ -3994,6 +4013,11 @@ bool DirectRenderer::reads_frame_depth() const {
             return true;
         }
 
+        // A glow weighed by the world's depth reads it.
+        if (m_frame != nullptr && m_frame->depth_frame_alpha && d.state.depth_alpha) {
+            return true;
+        }
+
         // A test that passes wherever the world drew needs none of the world's depth.
         if (tests_depth(d.state) && !(world_depth && nearer_than_world(d))) {
             return true;
@@ -4010,6 +4034,22 @@ bool DirectRenderer::reads_frame_depth() const {
 
 void DirectRenderer::render(const FrameInput& input, RenderState& state) {
     m_destination_alpha = input.destination_alpha;
+    // The world's depth is the HUD target's own only when nothing resolved the world into another
+    // target first (the temporal resolve clears it); else the constant alpha stands in.
+    m_depth_alpha = input.depth_frame_alpha && !input.world_resolve.record;
+    m_depth_copy_made = false;
+    m_depth_copy_failed = false;
+    {
+        const Mat4& p = input.camera.projection;
+        const float a = p[10];
+        const float b = p[14];
+
+        // A reversed projection (math.h): A = (f + n) / (f - n), B = 2 f n / (f - n).
+        if (a > 1.0f && b > 0.0f) {
+            m_depth_near = b / (a + 1.0f);
+            m_depth_far = b / (a - 1.0f);
+        }
+    }
 
     // A renderer not prepared this frame prepares itself now.
     if (!std::exchange(m_prepared, false)) {
@@ -4271,8 +4311,36 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
     if (s.blend.enabled) {
         GlBlend b = translate_blend(s.blend);
 
+        // A glow drawn after the game rebuilt the frame's alpha from its depth: Cs * Ad with Ad
+        // from the world's depth under the pixel, the shader's (SourceScale::DepthAlpha). GL's
+        // factor stays on the source side only; a blend that weighs Cd by Ad too keeps the
+        // constant below.
+        bool depth_alpha = false;
+
+        if (s.depth_alpha && s.target == 0 && m_depth_alpha && !m_depth_copy_failed && b.src == GL_DST_ALPHA
+            && b.dst != GL_DST_ALPHA && b.dst != GL_ONE_MINUS_DST_ALPHA
+            && b.source_scale == SourceScale::None) {
+            if (!m_depth_copy_made) {
+                m_depth_copy_failed = !copy_world_depth(render_state.target);
+                m_depth_copy_made = !m_depth_copy_failed;
+            }
+
+            if (m_depth_copy_made) {
+                depth_alpha = true;
+                b.src = GL_ONE;
+                b.source_scale = SourceScale::DepthAlpha;
+                glActiveTexture(GL_TEXTURE0 + 3);
+                glBindTexture(GL_TEXTURE_2D, m_depth_texture);
+                glBindSampler(3, 0);
+                glUniform1i(m_uniforms.tex_depth, 3);
+                glUniform2f(m_uniforms.depth_nf, m_depth_near, m_depth_far);
+                glActiveTexture(GL_TEXTURE0);
+            }
+        }
+
         // A frame whose alpha the port does not model: the destination's alpha is a constant.
-        if (m_destination_alpha >= 0.0f && s.blend.weight == BlendWeight::DestinationAlpha) {
+        if (!depth_alpha && m_destination_alpha >= 0.0f && s.depth_alpha
+            && s.blend.weight == BlendWeight::DestinationAlpha) {
             for (GLenum* f : {&b.src, &b.dst}) {
                 if (*f == GL_DST_ALPHA) {
                     *f = GL_CONSTANT_ALPHA;
@@ -4409,6 +4477,66 @@ void DirectRenderer::keep_snapshot(std::uint32_t id, const RenderTarget& target)
 
     glBindFramebuffer(GL_READ_FRAMEBUFFER, readable(target));
     glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, target.width, target.height);
+}
+
+bool DirectRenderer::copy_world_depth(const RenderTarget& target) {
+    const int w = target.width;
+    const int h = target.height;
+
+    if (w <= 0 || h <= 0 || target.framebuffer == 0) {
+        return false;
+    }
+
+    // The target's depth is a depth-stencil renderbuffer or texture; the copy must be the same
+    // format for the blit (gl/framebuffer.cpp create_target).
+    const bool floating = precise_depth();
+
+    if (m_depth_texture == 0 || w != m_depth_width || h != m_depth_height) {
+        if (m_depth_texture == 0) {
+            glGenTextures(1, &m_depth_texture);
+            glGenFramebuffers(1, &m_depth_framebuffer);
+        }
+
+        glBindTexture(GL_TEXTURE_2D, m_depth_texture);
+        glTexImage2D(
+            GL_TEXTURE_2D,
+            0,
+            floating ? GL_DEPTH32F_STENCIL8 : GL_DEPTH24_STENCIL8,
+            w,
+            h,
+            0,
+            GL_DEPTH_STENCIL,
+            floating ? GL_FLOAT_32_UNSIGNED_INT_24_8_REV : GL_UNSIGNED_INT_24_8,
+            nullptr
+        );
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glBindFramebuffer(GL_FRAMEBUFFER, m_depth_framebuffer);
+        glFramebufferTexture2D(
+            GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, m_depth_texture, 0
+        );
+        const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+
+        glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
+
+        if (status != GL_FRAMEBUFFER_COMPLETE) {
+            log::warn("depth alpha: depth copy framebuffer incomplete ({:#x})", status);
+            return false;
+        }
+
+        m_depth_width = w;
+        m_depth_height = h;
+    }
+
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, target.framebuffer);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_depth_framebuffer);
+    glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    return true;
 }
 
 void DirectRenderer::draw(const DirectDraw& d, RenderState& render_state) {
@@ -4566,8 +4694,8 @@ void DirectRenderer::draw(const DirectDraw& d, RenderState& render_state) {
     // not cut by the world's depth either: Deadlocked's gas quads, tested against the port's
     // depth, stopped in a hard line a few metres ahead of the camera.
     const bool constant_alpha_glow =
-        m_destination_alpha >= 0.0f && s.blend.enabled
-        && s.blend.weight == BlendWeight::DestinationAlpha;
+        s.depth_alpha && s.blend.enabled && s.blend.weight == BlendWeight::DestinationAlpha
+        && (m_destination_alpha >= 0.0f || m_depth_alpha);
     const bool compare_depth =
         tests_depth(s)
         && !(m_world_depth && !m_background && s.target == 0 && nearer_than_world(d))

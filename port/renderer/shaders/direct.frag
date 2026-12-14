@@ -43,8 +43,49 @@ uniform int distance_field;   // the texture's alpha is a distance field (text d
 uniform int sharp_scale;      // a picture scaled up: cubic (Catmull-Rom) instead of bilinear
 uniform int source_scale;     // the blend's weight of Cs, applied here (GlBlend): 1 As, 2 FIX; 3, 4 the weight itself; 5 As, cut
 uniform float source_fix;     // FIX / 128, unclamped
+uniform sampler2D tex_depth;  // source_scale 7: the world's depth (reversed window depth), unit 3
+uniform vec2 depth_nf;        // source_scale 7: the world projection's near and far planes (game units)
 
 layout(location = 0) out vec4 out_colour;
+
+// Deadlocked's depth alpha (retail, GS dump of The Big Sleep): the game copies its Z buffer into the
+// frame (Z16 view, 8-pixel columns), reads it back as PSMT8H through a CLUT into the frame's alpha,
+// and its glow sprites then add Cs * Ad. So the frame's alpha, per pixel, is a function of the GS Z24
+// of the surface there: z < 0x10000 gives CLUT[z >> 8] (127 at z 0 down to 0), z >= 0x10000 gives
+// (z >> 8) & 255 (0 at 0x10000 up to 255). The GS Z is a + b / d for the view depth d in game units
+// (renderer/world/world_frame.cpp game_projection).
+const float kDepthAlphaClut[256] = float[256](
+    127.0, 127.0, 126.0, 125.0, 124.0, 123.0, 122.0, 121.0, 120.0, 120.0, 119.0, 118.0, 117.0, 116.0, 115.0, 114.0,
+    114.0, 113.0, 112.0, 111.0, 110.0, 109.0, 108.0, 108.0, 107.0, 106.0, 105.0, 104.0, 104.0, 103.0, 102.0, 101.0,
+    100.0, 100.0, 99.0, 98.0, 97.0, 96.0, 96.0, 95.0, 94.0, 93.0, 92.0, 92.0, 91.0, 90.0, 89.0, 89.0,
+    88.0, 87.0, 86.0, 86.0, 85.0, 84.0, 83.0, 83.0, 82.0, 81.0, 81.0, 80.0, 79.0, 78.0, 78.0, 77.0,
+    76.0, 76.0, 75.0, 74.0, 74.0, 73.0, 72.0, 72.0, 71.0, 70.0, 69.0, 69.0, 68.0, 68.0, 67.0, 66.0,
+    66.0, 65.0, 64.0, 64.0, 63.0, 62.0, 62.0, 61.0, 60.0, 60.0, 59.0, 59.0, 58.0, 57.0, 57.0, 56.0,
+    56.0, 55.0, 54.0, 54.0, 53.0, 53.0, 52.0, 51.0, 51.0, 50.0, 50.0, 49.0, 49.0, 48.0, 47.0, 47.0,
+    46.0, 46.0, 45.0, 45.0, 44.0, 44.0, 43.0, 43.0, 42.0, 42.0, 41.0, 41.0, 40.0, 40.0, 39.0, 39.0,
+    38.0, 38.0, 37.0, 37.0, 36.0, 36.0, 35.0, 35.0, 34.0, 34.0, 33.0, 33.0, 32.0, 32.0, 31.0, 31.0,
+    30.0, 30.0, 30.0, 29.0, 29.0, 28.0, 28.0, 27.0, 27.0, 27.0, 26.0, 26.0, 25.0, 25.0, 24.0, 24.0,
+    24.0, 23.0, 23.0, 22.0, 22.0, 22.0, 21.0, 21.0, 21.0, 20.0, 20.0, 19.0, 19.0, 19.0, 18.0, 18.0,
+    18.0, 17.0, 17.0, 17.0, 16.0, 16.0, 16.0, 15.0, 15.0, 15.0, 14.0, 14.0, 14.0, 13.0, 13.0, 13.0,
+    13.0, 12.0, 12.0, 12.0, 11.0, 11.0, 11.0, 11.0, 10.0, 10.0, 10.0, 9.0, 9.0, 9.0, 9.0, 8.0,
+    8.0, 8.0, 8.0, 7.0, 7.0, 7.0, 7.0, 7.0, 6.0, 6.0, 6.0, 6.0, 5.0, 5.0, 5.0, 5.0,
+    5.0, 4.0, 4.0, 4.0, 4.0, 4.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 2.0, 2.0, 2.0, 2.0,
+    2.0, 2.0, 2.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0
+);
+
+float depth_alpha_from_world() {
+    ivec2 pixel = clamp(ivec2(gl_FragCoord.xy), ivec2(0), textureSize(tex_depth, 0) - 1);
+    float depth = texelFetch(tex_depth, pixel, 0).r;
+    float n = depth_nf.x;
+    float f = depth_nf.y;
+    // Reversed window depth n (f - d) / (d (f - n)) solved for the view depth d; no surface (0) is the far plane.
+    float d = (n * f) / (depth * (f - n) + n);
+    float z = clamp(-688.161408 + 524277.505 / max(d, 0.001), 0.0, 16777215.0);
+    float index = floor(z / 256.0);
+    float ad = z < 65536.0 ? kDepthAlphaClut[int(index)] : mod(index, 256.0);
+    return ad / 128.0;
+}
+
 
 #ifndef OPENRAC_EFFECT_FIXED
 bool alpha_passes(float a) {
@@ -241,6 +282,9 @@ void main() {
         // (Cs - Cd) As + Cd, GL adding Cd (1 - As): the chip cuts (Cs - Cd) As down to a whole
         // number, so Cs As goes in a hair under half a step low and GL's rounding cuts too.
         c.rgb = max(c.rgb * min(c.a, 128.0) / 128.0 - 0.498, 0.0);
+    } else if (source_scale == 7) {
+        // Cs * Ad with the depth alpha, (Cs * Ad) >> 7, for a glow over the frame's depth.
+        c.rgb = min(floor(c.rgb * depth_alpha_from_world()), 255.0);
     } else if (source_scale == 6) {
         // Full-range destination alpha (0..255 stored in 0..1) for a following shader-blended
         // DestinationAlpha strip (e.g. ALPHA 0x51), so Ad > 0x80 is not clamped by RGBA8.

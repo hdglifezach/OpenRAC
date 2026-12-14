@@ -72,6 +72,7 @@ enum class SourceScale : int {
     WeightAlpha = 3,  // the colour written is As itself, for DST_COLOR
     WeightFix = 4,    // the colour written is FIX itself, for DST_COLOR
     Over = 5,         // (Cs - Cd) As + Cd: Cs As a hair low, so GL's rounding cuts as the chip
+    DepthAlpha = 7,   // Cs times the depth alpha of the world's depth under the pixel (Ad)
 };
 
 // A blend as GL draws it: its factors and equation, and what the shader does to the source first.
@@ -146,6 +147,10 @@ struct DirectState {
     // Textured from a frame buffer, or from a copy of part of one (the game's blur, bands and
     // washes): the texture is the render target as drawn so far.
     bool frame_source = false;
+    // A destination-alpha blend drawn after the game rebuilt the frame's alpha from its depth
+    // (GifInterpreter::m_depth_copied): its Ad is a function of the world's depth (SourceScale::
+    // DepthAlpha), not the alpha the port's frame holds.
+    bool depth_alpha = false;
     // Textured from the frame snapshot (FrameSnapshot): pixels the game read back from its frame
     // buffer and sends back into it.
     bool snapshot = false;
@@ -642,6 +647,9 @@ private:
     // Whether a texture at `tbp` is a frame buffer or a copy of one; if so, where its texel (0, 0)
     // is in the frame.
     bool frame_source(std::uint32_t tbp, int& x, int& y) const;
+    // The game copied its depth buffer into the draw buffer this frame (a depth effect that puts
+    // depth in the frame's alpha): destination-alpha draws after it read the depth alpha.
+    bool m_depth_copied = false;
     // A transfer has put a rectangle of `height` lines from line `y` at `dbp`: the off-screen
     // targets and frame copies in the memory it covers are gone.
     void overwritten(
@@ -740,6 +748,19 @@ private:
     bool m_prepared = false;  // prepare() read this frame's packets; render() only draws
     bool m_nothing = false;   // prepare() found nothing to draw
     float m_destination_alpha = -1.0f;  // FrameInput::destination_alpha, this frame's
+    // FrameInput::depth_frame_alpha for this frame, with the world's depth copied for the shader
+    // (copy_world_depth), once the first draw that reads it needs it.
+    bool m_depth_alpha = false;
+    bool m_depth_copy_made = false;  // the copy holds this frame's world depth
+    bool m_depth_copy_failed = false;
+    unsigned m_depth_texture = 0;
+    unsigned m_depth_framebuffer = 0;
+    int m_depth_width = 0;
+    int m_depth_height = 0;
+    float m_depth_near = 0.05f;
+    float m_depth_far = 2000.0f;
+    // Copies the target's depth into m_depth_texture; false when it cannot.
+    bool copy_world_depth(const RenderTarget& target);
     // Sets the GS draw state and returns the two sampled texture names.
     std::array<unsigned, 2> apply(const DirectState& state, RenderState& render_state);
     // Draws one draw, or runs its vertexless step.
@@ -816,7 +837,7 @@ private:
     struct Uniforms {
         int textured, tcc, tfx, tex_alpha_scale, fog_enable, fog_colour, alpha_test, alpha_ref,
             alpha_keep_failing, distance_field, sharp_scale, tex_T1, pixel_offset, source_scale,
-            source_fix, clut_remap, tex_clut;
+            source_fix, clut_remap, tex_clut, tex_depth, depth_nf;
     } m_uniforms{};  // those of the program in use
 
     // The plain program's uniforms, then the masked one's.
