@@ -507,8 +507,11 @@ private:
     }
 
     // The GIF packet XGKICK sends from quadword `quad`: tags and their data up to the one with EOP.
+    // None for one longer than VU1's memory (what the UNPACKs left there is not a packet: a menu
+    // frame's, before the game set one up).
     std::vector<std::uint8_t> kick(std::uint32_t quad) const {
         std::vector<std::uint8_t> p;
+        std::uint32_t total = 0;
         for (int tags = 0; tags < 64; ++tags) {
             const std::uint32_t* t = &mem_[(quad & (kQuads - 1)) * 4];
             const std::uint64_t lo = t[0] | (std::uint64_t{t[1]} << 32);
@@ -518,6 +521,10 @@ private:
             const std::uint32_t quads = flg == 0   ? nloop * nreg
                                         : flg == 1 ? (nloop * nreg + 1) / 2
                                                    : nloop;
+            total += quads + 1;
+            if (total > kQuads) {
+                return {};
+            }
             for (std::uint32_t q = 0; q <= quads; ++q) {
                 const auto* b = reinterpret_cast<const std::uint8_t*>(
                     &mem_[((quad + q) & (kQuads - 1)) * 4]
@@ -1177,6 +1184,9 @@ void direct_packets(
             std::vector<std::vector<std::uint8_t>> kicked;
             if (vu1->run(*kick_programs, imm, kicked)) {
                 for (const auto& p : kicked) {
+                    if (p.empty()) {
+                        continue;
+                    }
                     const std::uint32_t quads = static_cast<std::uint32_t>(p.size() / 16);
                     const std::uint32_t head[4] = {0, 0, 0, 0x50000000u | (quads & 0xFFFF)};
                     direct_at = gif.size();
