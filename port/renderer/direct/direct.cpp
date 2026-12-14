@@ -4398,9 +4398,16 @@ void DirectRenderer::draw(const DirectDraw& d, RenderState& render_state) {
     // A test after the world, before any draw changed its depth, by a draw nearer than all of it
     // passes everywhere: drawn without it (Going Commando's Mini-Nuke flash), the world's depth
     // need not be kept for the HUD.
+    // A destination-alpha blend over a frame whose alpha is a constant (m_destination_alpha) is
+    // not cut by the world's depth either: Deadlocked's gas quads, tested against the port's
+    // depth, stopped in a hard line a few metres ahead of the camera.
+    const bool constant_alpha_glow =
+        m_destination_alpha >= 0.0f && s.blend.enabled
+        && s.blend.weight == BlendWeight::DestinationAlpha;
     const bool compare_depth =
         tests_depth(s)
-        && !(m_world_depth && !m_background && s.target == 0 && nearer_than_world(d));
+        && !(m_world_depth && !m_background && s.target == 0 && nearer_than_world(d))
+        && !constant_alpha_glow;
 
     auto call = [&](int test,
                     bool keep_failing,
