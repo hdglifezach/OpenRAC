@@ -1503,8 +1503,12 @@ void GifInterpreter::place_hud(float shift) {
     std::vector<Tri> tris;
     for (std::uint32_t di = 0; di < m_draws.size(); ++di) {
         const DirectDraw& d = m_draws[di];
+        // A layer laid over the frame by its alpha (Deadlocked's gas, Night Flight's rain) is
+        // tiled across the whole picture: no HUD element.
         if (d.count == 0 || d.vertexless() || d.state.target != 0 || d.state.whole
-            || d.state.picture) {
+            || d.state.picture
+            || (d.state.blend.enabled
+                && d.state.blend.weight == BlendWeight::DestinationAlpha)) {
             continue;
         }
         for (std::uint32_t v = d.first; v + 2 < d.first + d.count; v += 3) {
