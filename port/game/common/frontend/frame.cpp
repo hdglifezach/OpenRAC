@@ -3960,24 +3960,28 @@ void choose_repeat_frame(int level, bool debug) {
     g->render.repeat_frame = !k.movie && picture == TickPicture::Repeat;
     g->render.overdraw = !k.movie && picture == TickPicture::Overdraw;
     // Deadlocked's boot loop changes the front end's level word from -1 when the first title page
-    // starts opening. Keep its previous black picture for five retail 30 Hz frames while the
-    // game's menu animation finishes, then show the first fully formed panel.
+    // starts opening. On the console the panel's opening frames (the list without its frame, the
+    // guide lines) stay under black: keep the previous black picture for the ten ticks (five 30 Hz
+    // frames) the game's menu animation takes, then show the first fully formed panel. Counted in
+    // ticks, so a run is the same at any speed.
+    constexpr int kTitleMenuHoldTicks = 10;
     const openrac_front_end* fe = openrac_game_front_end;
-    const bool title_menu_ready = level < 0 && fe != nullptr && fe->level != 0
-                                  && GREF(std::int32_t, fe->level) >= 0;
+    const bool title_menu_ready = g->render.game.starts_with("rac4-") && level < 0 && fe != nullptr
+                                  && fe->level != 0 && GREF(std::int32_t, fe->level) >= 0;
     static bool was_title_menu_ready = false;
-    static std::optional<std::chrono::steady_clock::time_point> title_menu_opened;
-    const auto now = std::chrono::steady_clock::now();
+    static int title_menu_hold = 0;
     if (title_menu_ready && !was_title_menu_ready) {
-        title_menu_opened = now;
+        title_menu_hold = kTitleMenuHoldTicks;
     } else if (!title_menu_ready) {
-        title_menu_opened.reset();
+        title_menu_hold = 0;
     }
     was_title_menu_ready = title_menu_ready;
-    if (!k.movie && title_menu_opened
-        && now - *title_menu_opened < std::chrono::duration<double>(5.0 / 30.0)) {
-        g->render.repeat_frame = true;
-        g->render.overdraw = false;
+    if (title_menu_hold > 0) {
+        --title_menu_hold;
+        if (!k.movie) {
+            g->render.repeat_frame = true;
+            g->render.overdraw = false;
+        }
     }
     // The picture stands, but the chip still took the images the tick's list sent: kept, a block
     // the game sends once is there when a later tick draws from it.
