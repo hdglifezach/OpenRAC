@@ -1533,7 +1533,7 @@ void GifInterpreter::place_hud(float shift) {
         return;
     }
 
-    // Elements: triangles that overlap, or lie a glyph's gap apart on a line (a word, a number).
+    // Elements: triangles that overlap, or of one draw a glyph's gap apart on a line (a word).
     constexpr float kGap = 0.04f;
     std::vector<std::uint32_t> parent(tris.size());
     for (std::uint32_t i = 0; i < parent.size(); ++i) {
@@ -1550,7 +1550,11 @@ void GifInterpreter::place_hud(float shift) {
         for (std::size_t j = i + 1; j < tris.size(); ++j) {
             const Tri& a = tris[i];
             const Tri& b = tris[j];
-            if (a.x0 <= b.x1 + kGap && b.x0 <= a.x1 + kGap && a.y0 <= b.y1 && b.y0 <= a.y1) {
+            // A glyph's gap joins only a draw's own triangles (a line of text); separate draws
+            // join where they overlap (a panel and its icons), not side by side (the top row's
+            // weapon panel, health bar and bolts).
+            const float gap = a.draw == b.draw ? kGap : 0.0f;
+            if (a.x0 <= b.x1 + gap && b.x0 <= a.x1 + gap && a.y0 <= b.y1 && b.y0 <= a.y1) {
                 parent[root(static_cast<std::uint32_t>(i))] = root(static_cast<std::uint32_t>(j));
             }
         }
