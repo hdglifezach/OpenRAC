@@ -754,6 +754,7 @@ private:
     bool m_depth_copy_made = false;  // the copy holds this frame's world depth
     bool m_depth_copy_failed = false;
     unsigned m_depth_texture = 0;
+    unsigned m_depth_texture_in_use = 0;  // the frame's world depth, or m_depth_texture
     unsigned m_depth_framebuffer = 0;
     int m_depth_width = 0;
     int m_depth_height = 0;

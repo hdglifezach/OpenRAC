@@ -512,6 +512,18 @@ void set_camera(SceneFrame& frame) {
                   owner.scene.select_visible_probe_regions(world_depth, input.camera);
               })
             : std::function<void(renderer::WorldDepth)>{};
+    // The 2D path's depth alpha (rac4's glow) needs the world's depth after the world is drawn.
+    if (input.depth_frame_alpha) {
+        const auto store = std::make_shared<renderer::WorldDepth>();
+        const auto previous = input.after_world_depth;
+        input.world_depth_store = store;
+        input.after_world_depth = [store, previous](renderer::WorldDepth world_depth) {
+            *store = world_depth;
+            if (previous) {
+                previous(world_depth);
+            }
+        };
+    }
 }
 
 // ---- World recording ----

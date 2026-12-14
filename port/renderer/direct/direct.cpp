@@ -4321,7 +4321,18 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
             && b.dst != GL_DST_ALPHA && b.dst != GL_ONE_MINUS_DST_ALPHA
             && b.source_scale == SourceScale::None) {
             if (!m_depth_copy_made) {
-                m_depth_copy_failed = !copy_world_depth(render_state.target);
+                m_depth_texture_in_use = 0;
+
+                // The frame's own single-sample world depth when the frame kept one.
+                if (m_frame->world_depth_store && m_frame->world_depth_store->texture != 0
+                    && m_frame->world_depth_store->width == render_state.target.width
+                    && m_frame->world_depth_store->height == render_state.target.height) {
+                    m_depth_texture_in_use = m_frame->world_depth_store->texture;
+                    m_depth_copy_failed = false;
+                } else {
+                    m_depth_copy_failed = !copy_world_depth(render_state.target);
+                    m_depth_texture_in_use = m_depth_texture;
+                }
                 m_depth_copy_made = !m_depth_copy_failed;
             }
 
@@ -4330,7 +4341,7 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
                 b.src = GL_ONE;
                 b.source_scale = SourceScale::DepthAlpha;
                 glActiveTexture(GL_TEXTURE0 + 3);
-                glBindTexture(GL_TEXTURE_2D, m_depth_texture);
+                glBindTexture(GL_TEXTURE_2D, m_depth_texture_in_use);
                 glBindSampler(3, 0);
                 glUniform1i(m_uniforms.tex_depth, 3);
                 glUniform2f(m_uniforms.depth_nf, m_depth_near, m_depth_far);

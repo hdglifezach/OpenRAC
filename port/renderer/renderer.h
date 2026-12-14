@@ -386,6 +386,9 @@ struct FrameInput {
     // pixel (SourceScale::DepthAlpha) instead of by the frame's alpha, falling back to
     // destination_alpha where the depth is not at hand.
     bool depth_frame_alpha = false;
+    // Filled by after_world_depth with the frame's single-sample world depth (the frontend wraps the
+    // hook when depth_frame_alpha is on); the 2D path's depth alpha reads it when it has one.
+    std::shared_ptr<WorldDepth> world_depth_store;
     // Called with the target as drawn before the HUD's renderer (the world, without the 2D over
     // it): what a copy of the frame the game reads back should hold.
     std::function<void(const RenderTarget&)> before_hud;
