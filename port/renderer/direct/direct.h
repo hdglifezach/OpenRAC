@@ -720,6 +720,7 @@ private:
     bool m_world_split = false;           // set_world_split, for the next render()
     bool m_prepared = false;  // prepare() read this frame's packets; render() only draws
     bool m_nothing = false;   // prepare() found nothing to draw
+    float m_destination_alpha = -1.0f;  // FrameInput::destination_alpha, this frame's
     // Sets the GS draw state and returns the two sampled texture names.
     std::array<unsigned, 2> apply(const DirectState& state, RenderState& render_state);
     // Draws one draw, or runs its vertexless step.

@@ -374,6 +374,10 @@ struct FrameInput {
     // Deadlocked's Battledome glow (Cs * Ad + Cd over the frame) read the world's alpha as its
     // mask and flooded the arena green.
     bool world_alpha = true;
+    // At 0 or more, what the 2D path's destination-alpha blends read in place of the frame's alpha,
+    // for a game whose frame alpha the port does not model: Deadlocked's Battledome gas (The Big
+    // Sleep), a glow added by the frame's alpha, matches the retail picture at about 0.18.
+    float destination_alpha = -1.0f;
     // Called with the target as drawn before the HUD's renderer (the world, without the 2D over
     // it): what a copy of the frame the game reads back should hold.
     std::function<void(const RenderTarget&)> before_hud;

@@ -3876,6 +3876,8 @@ bool DirectRenderer::reads_frame_depth() const {
 }
 
 void DirectRenderer::render(const FrameInput& input, RenderState& state) {
+    m_destination_alpha = input.destination_alpha;
+
     // A renderer not prepared this frame prepares itself now.
     if (!std::exchange(m_prepared, false)) {
         prepare(input, state);
@@ -4112,7 +4114,19 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
 
     // Blending follows the draw's blend; an equation GL cannot match exactly is logged.
     if (s.blend.enabled) {
-        const GlBlend b = translate_blend(s.blend);
+        GlBlend b = translate_blend(s.blend);
+
+        // A frame whose alpha the port does not model: the destination's alpha is a constant.
+        if (m_destination_alpha >= 0.0f && s.blend.weight == BlendWeight::DestinationAlpha) {
+            for (GLenum* f : {&b.src, &b.dst}) {
+                if (*f == GL_DST_ALPHA) {
+                    *f = GL_CONSTANT_ALPHA;
+                } else if (*f == GL_ONE_MINUS_DST_ALPHA) {
+                    *f = GL_ONE_MINUS_CONSTANT_ALPHA;
+                }
+            }
+            b.constant = m_destination_alpha;
+        }
 
         // Logged at debug level, as an approximation.
         if (!b.exact) {
