@@ -6,6 +6,7 @@
  * their target's argument registers to hostgen's signature pass.
  */
 #include <math.h>
+#include <stdio.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -13,6 +14,8 @@
 #include "openrac/frame.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
+
+int rac4_space_flight(void);
 
 /* Level 0's globals, relocated to whichever level is currently loaded. */
 #define L00(a) OPENRAC_LDATA(0, (gaddr)(a))
@@ -336,8 +339,16 @@ int func_004F5C80(int a0) {
  * starfield spans the full widescreen view instead of going out as 4:3-narrowed GS packets behind
  * the widescreen ship. */
 void func_004DF098(int shell) {
+    if (rac4_space_flight()) {
+        static int said;
+        if (said < 4) { ++said; fprintf(stderr, "[ogtest] sky shell %d in flight, loading=%d\n", shell, rac4_loading_active()); }
+    }
     if (!rac4_loading_active()) {
         func_004DF098__game(shell);
+        if (shell == 0 && rac4_space_flight()) {
+            openrac_frame_anchor_at(BOOT_LIST_POINTER);
+            openrac_frame_world(OPENRAC_DRAW_SKY);
+        }
         return;
     }
     const gaddr hdr = GREF(gaddr, BOOT_SKY_HEADER);
@@ -354,6 +365,12 @@ void func_004DF098(int shell) {
     memcpy(m, G(BOOT_SKY_MATRIX), sizeof(m));
     openrac_game_sky_shell(shell, m);
     openrac_game_draw(OPENRAC_DRAW_SKY);
+    /* Planet-to-planet space flight uses the boot world's sky. Split it from the later loading
+     * MobyProc anchor so the game's destination-globe quad stays between the stars and ship. */
+    if (shell == 0 && rac4_space_flight()) {
+        openrac_frame_anchor_at(BOOT_LIST_POINTER);
+        openrac_frame_world(OPENRAC_DRAW_SKY);
+    }
 }
 
 /* The boot program's MobyProc: over the loading screen, the mobys are the loading world's (level

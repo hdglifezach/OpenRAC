@@ -66,15 +66,16 @@ void rac4_loading_install(void); /* host/render.c */
 /* The loading screen's flight to Dreadzone Station, and a planet's flight through space to the
  * next, are drawn as a world of their own, the loading pack's (GameProfile::loading_world, level
  * 97: stars and the ship): world_to_draw's -2 while they show. */
-static int loading_flight(void) {
-    if (rac4_loading_active()) {
-        return 0;
-    }
+int rac4_space_flight(void) {
     uint32_t mode;
     uint32_t ship;
     memcpy(&mode, G(GAME_MODE), sizeof mode);
     memcpy(&ship, G(SHIP_STATE), sizeof ship);
-    return mode == 6 && ship == 4 ? 0 : -1;
+    return mode == 6 && ship == 4;
+}
+
+static int loading_flight(void) {
+    return rac4_loading_active() || rac4_space_flight() ? 0 : -1;
 }
 
 /* The hero, for OPENRAC_WALK, OPENRAC_RECORD and the camera tools (frontend/record.cpp): his place and
