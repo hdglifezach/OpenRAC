@@ -552,7 +552,11 @@ bool draw_world(SceneFrame& frame) {
         }
         target.resolve_framebuffer = owner.frame.resolve_target();
         target.resolves_itself = owner.frame.resolves_itself();
-        target.wide_2d = picture_scale < 1.0f && graphics.hud == settings::Hud::Edges;
+        // The HUD at the sides: the player's "HUD: Edges", or a game's own wide mode
+        // (Kept::full_width_world), whose 2D the port then places (FrameInput::place_hud).
+        target.wide_2d = picture_scale < 1.0f
+                         && (graphics.hud == settings::Hud::Edges || scene.full_width_world);
+        input.place_hud = picture_scale < 1.0f && scene.full_width_world;
 
         const bool enhanced_world_colour =
             enhanced && scene.has_camera && !input.keep_colour && (scene.draws & 0x1Fu) != 0;

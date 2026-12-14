@@ -173,6 +173,9 @@ struct DirectState {
     // Textured from a split-screen view's picture (FrameInput::view_pictures, a GL texture), 0 for
     // none.
     unsigned view_picture = 0;
+    // Moved out to a side by GifInterpreter::place_hud, in the picture's normalised width: its
+    // scissor goes with it.
+    float hud_shift = 0.0f;
 
     bool operator==(const DirectState&) const = default;
 };
@@ -326,6 +329,12 @@ public:
 
     // Runs the commands the stream did not reach and ends the recording's place.
     void finish_commands();
+    // The HUD out to a wider picture's sides, for a game whose HUD is drawn in its own packets
+    // (FrameInput::place_hud): this frame's on-screen 2D elements (triangles that overlap, or a
+    // glyph's gap apart) whose middle lies past the middle third are moved `shift` (of the
+    // picture's normalised width) out to their side; the middle's elements, the whole picture's
+    // and the narrowest-cut pictures stay.
+    void place_hud(float shift);
     // One recorded command, drawn now (after what the stream drew so far).
     void run_command(const FrameCommand& command);
 

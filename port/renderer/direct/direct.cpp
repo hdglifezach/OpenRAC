@@ -1492,6 +1492,101 @@ void GifInterpreter::run_splices(std::size_t at) {
     }
 }
 
+void GifInterpreter::place_hud(float shift) {
+    // The on-screen triangles that can move: the picture's own, not the whole target's (fades),
+    // nor a picture cut at the picture's sides.
+    struct Tri {
+        std::uint32_t first;
+        std::uint32_t draw;
+        float x0, x1, y0, y1;
+    };
+    std::vector<Tri> tris;
+    for (std::uint32_t di = 0; di < m_draws.size(); ++di) {
+        const DirectDraw& d = m_draws[di];
+        if (d.count == 0 || d.vertexless() || d.state.target != 0 || d.state.whole
+            || d.state.picture) {
+            continue;
+        }
+        for (std::uint32_t v = d.first; v + 2 < d.first + d.count; v += 3) {
+            Tri t{v, di, 1e9f, -1e9f, 1e9f, -1e9f};
+            for (std::uint32_t k = v; k < v + 3; ++k) {
+                t.x0 = std::min(t.x0, m_vertices[k].x);
+                t.x1 = std::max(t.x1, m_vertices[k].x);
+                t.y0 = std::min(t.y0, m_vertices[k].y);
+                t.y1 = std::max(t.y1, m_vertices[k].y);
+            }
+            // A layer across most of the picture (a fade, a bar under the HUD) is no element: it
+            // would join every element over it into one that never moves.
+            if (t.x1 - t.x0 > 1.0f) {
+                continue;
+            }
+            tris.push_back(t);
+        }
+    }
+
+    // Too many to group in a frame's time: nothing moves.
+    if (tris.empty() || tris.size() > 6000) {
+        return;
+    }
+
+    // Elements: triangles that overlap, or lie a glyph's gap apart on a line (a word, a number).
+    constexpr float kGap = 0.04f;
+    std::vector<std::uint32_t> parent(tris.size());
+    for (std::uint32_t i = 0; i < parent.size(); ++i) {
+        parent[i] = i;
+    }
+    const auto root = [&](std::uint32_t i) {
+        while (parent[i] != i) {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        return i;
+    };
+    for (std::size_t i = 0; i < tris.size(); ++i) {
+        for (std::size_t j = i + 1; j < tris.size(); ++j) {
+            const Tri& a = tris[i];
+            const Tri& b = tris[j];
+            if (a.x0 <= b.x1 + kGap && b.x0 <= a.x1 + kGap && a.y0 <= b.y1 && b.y0 <= a.y1) {
+                parent[root(static_cast<std::uint32_t>(i))] = root(static_cast<std::uint32_t>(j));
+            }
+        }
+    }
+
+    // Each element's extent.
+    struct Extent {
+        float x0 = 1e9f, x1 = -1e9f;
+    };
+    std::vector<Extent> extent(tris.size());
+    for (std::uint32_t i = 0; i < tris.size(); ++i) {
+        Extent& e = extent[root(i)];
+        e.x0 = std::min(e.x0, tris[i].x0);
+        e.x1 = std::max(e.x1, tris[i].x1);
+    }
+
+    // An element whose middle lies past the middle third, and narrower than most of the picture,
+    // moves out to its side.
+    for (std::uint32_t i = 0; i < tris.size(); ++i) {
+        const Extent& e = extent[root(i)];
+        const float middle = 0.5f * (e.x0 + e.x1);
+        if (std::abs(middle) <= 1.0f / 3.0f || e.x1 - e.x0 > 1.2f) {
+            continue;
+        }
+        const float by = middle > 0.0f ? shift : -shift;
+        for (std::uint32_t k = tris[i].first; k < tris[i].first + 3; ++k) {
+            m_vertices[k].x += by;
+        }
+        // The draw's own scissor (a panel's, as the minimap's map) goes with it.
+        m_draws[tris[i].draw].state.hud_shift = by;
+    }
+
+    // The HUD's models (a moby marker's mobys, placed by their centre) go with their side too.
+    for (DirectDraw& d : m_draws) {
+        if (d.mobys != 0 && d.state.target == 0 && std::abs(d.centre_x) > 1.0f / 3.0f) {
+            d.centre_x += d.centre_x > 0.0f ? shift : -shift;
+        }
+    }
+}
+
 void GifInterpreter::finish_commands() {
     run_splices(SIZE_MAX - m_splice_base);
     place_items();
@@ -3811,6 +3906,12 @@ void DirectRenderer::prepare(const FrameInput& input, RenderState& state) {
     m_interpreter->set_commands(input.recording, after_world, input.hud_packets_offset);
     submit(packets);
     m_interpreter->finish_commands();
+
+    // The game's HUD out to the sides of a picture wider than its 4:3 (FrameInput::place_hud).
+    if (input.place_hud && state.target.wide_2d && state.target.picture_scale_x > 0.0f
+        && state.target.picture_scale_x < 1.0f) {
+        m_interpreter->place_hud(1.0f / state.target.picture_scale_x - 1.0f);
+    }
 }
 
 bool DirectRenderer::draws_nothing() const {
@@ -4184,6 +4285,15 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
         x1 = static_cast<GLint>(
             std::ceil(middle + (static_cast<float>(s.scissor.x1 + 1) * sx - middle) * k)
         );
+
+        // Moved out to a side with its element (GifInterpreter::place_hud).
+        if (s.hud_shift != 0.0f) {
+            const auto by = static_cast<GLint>(
+                std::lround(s.hud_shift * 0.5f * static_cast<float>(target_width) * k)
+            );
+            x0 += by;
+            x1 += by;
+        }
 
         // The draw is cut at the screen's own sides, not at a panel's narrower scissor.
         const bool screen_wide =
