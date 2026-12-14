@@ -47,11 +47,26 @@ static const char* const level_names[LEVELS] = {
     [41] = "Battledome",
 };
 
+/* The flight between planets also plays inside the planet left's program (game mode 6, the word
+ * at 0x0021DDB4, the same in every program): the ship's sequence word (boot data) is 0 while it
+ * leaves the planet, drawn in the planet's sky, and 4 for the flight through space, whose world is
+ * the loading pack's (level 97: stars, the planet ahead, the ship), as the frontend draws it
+ * (world_to_draw). Seen leaving Sarathos for Shaar: 0 at the take-off, 4 under the "Shaar" caption. */
+#define GAME_MODE  0x0021DDB4u
+#define SHIP_STATE 0x001DFC54u
+
 static openrac_front_end front_end = {
     .levels = LEVELS,
     .level_names = level_names,
     .level = CURRENT_LEVEL,
+    .ship_state = SHIP_STATE,
 };
+
+/* The game mode a level's program runs in (openrac_game_mode). */
+static int level_mode(uint32_t* mode) {
+    memcpy(mode, G(GAME_MODE), sizeof *mode);
+    return 1;
+}
 
 int rac4_loading_active(void);   /* host/render.c */
 void rac4_loading_install(void); /* host/render.c */
@@ -135,6 +150,7 @@ void rac4_install_front_end(void) {
     openrac_game_front_end = &front_end;
     rac4_test_menu_install();
     openrac_game_flight = loading_flight;
+    openrac_game_mode = level_mode;
     openrac_game_hero = hero;
     rac4_loading_install();
 }
