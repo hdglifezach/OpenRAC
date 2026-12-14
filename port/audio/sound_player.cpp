@@ -15,6 +15,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <numbers>
@@ -27,6 +29,12 @@ namespace openrac::audio {
 using assets::GrainType;
 
 namespace {
+
+// OPENRAC_SOUND_LOG is set: the debug lines on refused and started plays are printed.
+bool sound_log_on() {
+    static const bool on = std::getenv("OPENRAC_SOUND_LOG") != nullptr;
+    return on;
+}
 
 // Pans are degrees on a circle: fold any sum of pans into 0..359.
 int wrap_degrees(int pan) {
@@ -342,6 +350,12 @@ SoundHandle SoundPlayer::play(BankHandle bank_handle, std::uint32_t sound, const
 
     // Unknown banks and sound numbers are refused with handle 0, which no sound ever has.
     if (it == m_banks.end() || sound >= it->second->bank.sounds.size()) {
+        if (sound_log_on()) {
+            std::fprintf(
+                stderr, "[debug] snd refused bank %u sound %#x: %s\n", bank_handle, sound,
+                it == m_banks.end() ? "no such bank" : "no such sound"
+            );
+        }
         return 0;
     }
 
@@ -351,6 +365,9 @@ SoundHandle SoundPlayer::play(BankHandle bank_handle, std::uint32_t sound, const
 
     // A sound without grains has nothing to play.
     if (grains.empty()) {
+        if (sound_log_on()) {
+            std::fprintf(stderr, "[debug] snd refused bank %u sound %#x: no grains\n", bank_handle, sound);
+        }
         return 0;
     }
 
@@ -370,6 +387,34 @@ SoundHandle SoundPlayer::play(BankHandle bank_handle, std::uint32_t sound, const
     }
 
     const SoundHandle handle = s->handle;
+
+    // OPENRAC_SOUND_LOG: the voices the new play got at once, and all the voices in use (debug).
+    if (sound_log_on()) {
+        std::size_t in_use = voices_of(*s).size();
+        for (const auto& [h, o] : m_scripts) {
+            in_use += voices_of(*o).size();
+        }
+        std::fprintf(
+            stderr, "[debug] snd play bank %u sound %#x -> h %#x voices %zu done %d (in use %zu)\n",
+            bank_handle, sound, handle, voices_of(*s).size(), s->done ? 1 : 0, in_use
+        );
+
+        // With every voice taken, at most every 10 s: which plays hold the voices.
+        static std::uint64_t last_owners = 0;
+        if (in_use >= 48 && m_ticks - last_owners >= 2400) {
+            last_owners = m_ticks;
+            std::fprintf(stderr, "[debug] snd voice owners:");
+            for (const auto& [h, o] : m_scripts) {
+                if (const auto n = voices_of(*o).size(); n > 0) {
+                    std::fprintf(
+                        stderr, " [b %u s %#x h %#x v %zu done %d age %llu]", o->bank_handle, o->sound, h,
+                        n, o->done ? 1 : 0, static_cast<unsigned long long>(m_ticks - o->started)
+                    );
+                }
+            }
+            std::fputc(10, stderr);
+        }
+    }
 
     m_scripts.emplace(handle, std::move(s));
 
@@ -410,6 +455,24 @@ bool SoundPlayer::make_room(
     // Only the quieter (flag 0x10) or the older (flag 0x20) play gives way.
     if (replace) {
         stop(weakest->handle);
+    }
+
+    // OPENRAC_SOUND_LOG: why a play was refused (debug): the plays of the sound that hold its limit.
+    if (!replace && sound_log_on()) {
+        std::fprintf(
+            stderr, "[debug] snd refused bank %u sound %#x limit %d flags %#x holders:", bank_handle,
+            sound, sfx.instance_limit, sfx.flags
+        );
+        for (const auto& [h, s] : m_scripts) {
+            if (s->bank_handle == bank_handle && s->sound == sound) {
+                std::fprintf(
+                    stderr, " [h %#x age %llu done %d paused %d voices %zu]", h,
+                    static_cast<unsigned long long>(m_ticks - s->started), s->done ? 1 : 0,
+                    s->paused ? 1 : 0, voices_of(*s).size()
+                );
+            }
+        }
+        std::fputc(10, stderr);
     }
 
     return replace;
