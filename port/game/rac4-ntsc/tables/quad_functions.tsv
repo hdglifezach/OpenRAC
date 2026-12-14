@@ -2813,6 +2813,7 @@ func_L01_00416548	a0,a1,a2,a3
 func_L01_00416970	a1,a2
 func_L01_00416B50	a1
 func_L01_00416DF8	a0,a1,a2,a3
+func_L01_00417050	a0
 func_L01_00417070	a0,a1,a2,a3
 func_L01_00417418	a0,a1,a3
 func_L01_00417CB0	a0,a1,a2,a3
