@@ -82,7 +82,9 @@ float depth_alpha_from_world() {
     float d = (n * f) / (depth * (f - n) + n);
     float z = clamp(-688.161408 + 524277.505 / max(d, 0.001), 0.0, 16777215.0);
     float index = floor(z / 256.0);
-    float ad = z < 65536.0 ? kDepthAlphaClut[int(index)] : mod(index, 256.0);
+    // The glow sprites sit at Z 0xFFFF with ZTST GEQUAL: nearer pixels (z >= 0x10000) fail the depth
+    // test and get no glow at all; the rest weigh Cs by the CLUT.
+    float ad = z < 65536.0 ? kDepthAlphaClut[int(index)] : 0.0;
     return ad / 128.0;
 }
 
