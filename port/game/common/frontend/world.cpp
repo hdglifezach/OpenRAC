@@ -1350,7 +1350,8 @@ void particle(
     std::uint32_t pixels,
     std::uint32_t clut,
     int log2_side,
-    std::uint32_t id
+    std::uint32_t id,
+    std::uint8_t clut_psm
 ) {
     State::Particle p;
     std::memcpy(p.record.data(), record, p.record.size());
@@ -1365,6 +1366,7 @@ void particle(
     p.pixels = pixels & (openrac_guest_ram_size - 1);
     p.clut = clut & (openrac_guest_ram_size - 1);
     p.log2_side = log2_side;
+    p.clut_psm = clut_psm;
     g->particles.push_back(p);
 }
 
@@ -1379,7 +1381,11 @@ namespace {
 // Refactor note: effect textures without a source in game memory (effect_quad) still go through
 // the pool at their GS blocks.
 std::uint32_t particle_texture(
-    std::span<const std::uint8_t> ram, std::uint32_t pixels, std::uint32_t clut, int log2_side
+    std::span<const std::uint8_t> ram,
+    std::uint32_t pixels,
+    std::uint32_t clut,
+    int log2_side,
+    std::uint8_t clut_psm = 0
 ) {
     constexpr std::uint32_t kParticleTextureKey = 0x30000;  // past the sky's (kSkyTextureKey)
     const std::size_t kSide = std::size_t{1} << log2_side;
@@ -1392,22 +1398,40 @@ std::uint32_t particle_texture(
         g->particle_textures.clear();
         g->particle_textures_for = g->render.renderer.get();
     }
-    const std::span<const std::uint8_t> indices = ram.subspan(pixels, kSide * kSide);
-    const std::span<const std::uint8_t> colours = ram.subspan(clut, 1024);
+    std::span<const std::uint8_t> indices = ram.subspan(pixels, kSide * kSide);
+    // Pixels kept as the PSMCT32 rectangle they are uploaded as (Deadlocked's): read back as PSMT8
+    // through the chip's block and column layouts (PSMCT32 buffer width 1, PSMT8 width 2).
+    std::vector<std::uint8_t> unswizzled;
+    if ((clut_psm & 0x10) != 0 && log2_side >= 4) {
+        const int half = static_cast<int>(kSide / 2);
+        unswizzled = renderer::reinterpret(
+            indices, 0x00, half, half, 1, 0x13, static_cast<int>(kSide), static_cast<int>(kSide), 2
+        );
+        if (unswizzled.size() == kSide * kSide) {
+            indices = unswizzled;
+        }
+    }
+    // A PSMCT16 palette (Deadlocked's particle table can say so) is half the size.
+    const std::uint8_t cpsm = clut_psm & 0x0F;
+    const std::span<const std::uint8_t> colours = ram.subspan(clut, cpsm == 0 ? 1024 : 512);
     const std::uint64_t id =
-        renderer::hash_bytes(indices.data(), indices.size())
-        ^ (renderer::hash_bytes(colours.data(), colours.size()) * 0x9E3779B97F4A7C15ull);
+        (renderer::hash_bytes(indices.data(), indices.size())
+         ^ (renderer::hash_bytes(colours.data(), colours.size()) * 0x9E3779B97F4A7C15ull))
+        + clut_psm;
     if (const auto found = g->particle_textures.find(id); found != g->particle_textures.end()) {
         return found->second;
     }
     const renderer::gs::Texa texa{0, false, 0x80};
-    const std::vector<std::uint32_t> palette = renderer::clut_csm1(colours, 0x00, 16, 256, texa);
+    const std::vector<std::uint32_t> palette = renderer::clut_csm1(colours, cpsm, 16, 256, texa);
     renderer::Rgba8Image image =
         renderer::convert_t8(indices, kSide, kSide, palette, renderer::AlphaScale::Gs);
     // An interface texture run notes how it was made (renderer/textures/interface_run.h).
-    renderer::interface_run::note_indexed8(
-        image, indices, colours, static_cast<int>(kSide), static_cast<int>(kSide), texa
-    );
+    // Its recipe is written for a PSMCT32 palette.
+    if (cpsm == 0) {
+        renderer::interface_run::note_indexed8(
+            image, indices, colours, static_cast<int>(kSide), static_cast<int>(kSide), texa
+        );
+    }
     // A texture pack's picture of it (docs/port/TEXTURE_PACKS.md), animated or not.
     renderer::texture_pack::Replacement replaced;
     std::shared_ptr<const renderer::CompressedImage> drawn;
@@ -1599,10 +1623,11 @@ void particle_quads(std::span<const std::uint8_t> ram, const host::GameState& st
     );
     const bool reuse_textures = gl::is_vulkan() && !texture_reference;
     std::uint64_t texture_resolves = 0;
-    int texture_side = 0;  // log2, of the particle being resolved
+    int texture_side = 0;     // log2, of the particle being resolved
+    std::uint8_t texture_psm = 0;  // its palette's CPSM
     const auto resolve_texture = [&](std::uint32_t pixels, std::uint32_t palette) {
         ++texture_resolves;
-        return particle_texture(ram, pixels, palette, texture_side);
+        return particle_texture(ram, pixels, palette, texture_side, texture_psm);
     };
     if (effects_dump::armed()) {
         note_particles(ram, state);
@@ -1798,6 +1823,7 @@ void particle_quads(std::span<const std::uint8_t> ram, const host::GameState& st
         // Its texture: 32 x 32 PSMT8 with a 256-colour CSM1 palette, decoded here and kept in the pool
         // at a key of its own (particle_texture).
         texture_side = p.log2_side;
+        texture_psm = p.clut_psm;
         q.tbp = reuse_textures ? texture_cache.resolve(p.pixels, p.clut, resolve_texture)
                                : resolve_texture(p.pixels, p.clut);
         q.cbp = 0;

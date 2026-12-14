@@ -214,6 +214,48 @@ int func_L00_005DE2A8(void) {
     return 0;
 }
 
+/* PartProc (L00:0x00607BF0, hand-written; the boot program's copy is 0x00490C50), rac3's
+ * func_L01_00461CB8 with Deadlocked's addresses: it streams the pool ($gp-relative word 0x00222558,
+ * 0x40-byte records, byte 1 bit 7 a free one) to the scratchpad 32 records at a time up to the
+ * highest slot in use (0x00222560), and builds VU1 particle packets, which the port does not run:
+ * every sprite, spark, smoke puff and explosion fireball went nowhere. Each live record goes to the
+ * window instead, as rac3's. Its texture is the 8-byte entry at record byte 2 of the table PartProc
+ * sends to scratchpad 0x3000 (0x002760C0, `ld $t0, 0x3000($t1)`), as rac3's: the high half the
+ * pixels' address << 4 with the log2 of the side, the low half the palette's address << 4 with,
+ * unlike rac3's, the palette's CPSM in the low nibble (its uploader 0x00608818 puts it in TEX0 bit
+ * 51 and sends 0x400 - CPSM * 0x100 bytes). Unlike rac3's, the pixels are kept as the PSMCT32
+ * rectangle the uploader sends (half the side each way), so read linearly they came out as stripes. */
+#define PARTICLE_POOL     0x00222558u
+#define PARTICLE_HIGHEST  0x00222560u
+#define PARTICLE_TEXTURES 0x002760C0u
+
+int func_L00_00607BF0(void) {
+    const gaddr pool = GREF(gaddr, L00(PARTICLE_POOL));
+    const int highest = GREF(int, L00(PARTICLE_HIGHEST));
+    const gaddr table = L00(PARTICLE_TEXTURES);
+    if (pool == 0 || pool >= 0x01FE0000u) {
+        return 0;
+    }
+    for (int i = 0; i <= highest && i < 2048; ++i) {
+        const gaddr at = pool + (gaddr)i * 0x40;
+        const uint8_t* r = G(at);
+        if ((r[1] & 0x80) != 0) {
+            continue;
+        }
+        uint64_t entry;
+        memcpy(&entry, G(table + (gaddr)r[2] * 8), 8);
+        openrac_game_particle_psm(
+            r,
+            (uint32_t)(entry >> 32) >> 4,
+            (uint32_t)entry >> 4,
+            (int)(entry & 0xF) | OPENRAC_PARTICLE_CT32_PIXELS,
+            (int)((entry >> 32) & 0xF),
+            0x80000000u | ((at >> 6) & 0x7FFFFu) << 8 | r[0]
+        );
+    }
+    return 0;
+}
+
 /* The loading screen between levels (the flight to Dreadzone Station after a New Game): the boot
  * program's func_004F5C80 runs once a frame while it shows, and nowhere else (PCSX2: 60 calls a
  * second over the flight, none in Boot Camp). Its mobys (the planet 7683 and the ship 10086 of

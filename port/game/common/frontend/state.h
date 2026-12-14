@@ -460,6 +460,7 @@ struct State {
         std::uint32_t pixels, clut;
         int log2_side;
         std::uint32_t id;              // its slot and type (particle), 0 when not known
+        std::uint8_t clut_psm = 0;     // CPSM (bits 0-3), 0x10 pixels kept as PSMCT32
         std::uint32_t attachment = 0;  // Position anchor, including particles with no slot history.
         std::uint32_t address = 0;     // its record's game address, 0 when not in game memory
     };

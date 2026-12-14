@@ -1264,6 +1264,15 @@ void openrac_game_particle(
     const uint8_t* record, uint32_t pixels, uint32_t clut, int log2_side, uint32_t id
 );
 
+/* openrac_game_particle with how its texture lies in memory: `clut_psm` bits 0-3 the CLUT's pixel
+ * format (TEX0 CPSM: 0 PSMCT32, 1024 bytes; 2 PSMCT16, 512 bytes), bit 4 (OPENRAC_PARTICLE_CT32_PIXELS)
+ * when the PSMT8 pixels are kept as the PSMCT32 rectangle the game uploads them as (half the side
+ * each way, buffer width 1; Deadlocked's), to be read back through the chip's layouts. */
+#define OPENRAC_PARTICLE_CT32_PIXELS 0x10
+void openrac_game_particle_psm(
+    const uint8_t* record, uint32_t pixels, uint32_t clut, int clut_psm, int log2_side, uint32_t id
+);
+
 /* A sky sprite (rac1: SkySpriteProc, the stars and glows between the sky shells): its 0x20-byte
  * record (+0x03 ALPHA_1's low byte, +0x04 RGBA, +0x08 rotation in radians, +0x10 position around
  * the eye, +0x1C size) and the TEX0 of its sky texture. The window draws them behind the world. */

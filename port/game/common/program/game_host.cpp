@@ -785,6 +785,12 @@ int openrac_game_ui_quad(const openrac_game_ui_rect* quad) {
 void openrac_game_particle(
     const uint8_t* record, uint32_t pixels, uint32_t clut, int log2_side, uint32_t id
 ) {
+    openrac_game_particle_psm(record, pixels, clut, 0, log2_side, id);
+}
+
+void openrac_game_particle_psm(
+    const uint8_t* record, uint32_t pixels, uint32_t clut, int clut_psm, int log2_side, uint32_t id
+) {
     c_boundary::call("openrac_game_particle", [&] {
 #ifdef OPENRAC_FRONTEND
         if (g_window) {
@@ -795,13 +801,15 @@ void openrac_game_particle(
                 pixels,
                 clut,
                 log2_side,
-                id
+                id,
+                static_cast<std::uint8_t>(clut_psm)
             );
         }
 #else
         (void)record;
         (void)pixels;
         (void)clut;
+        (void)clut_psm;
         (void)log2_side;
         (void)id;
 #endif

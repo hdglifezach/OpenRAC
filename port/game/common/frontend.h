@@ -198,7 +198,8 @@ void particle(
     std::uint32_t pixels,
     std::uint32_t clut,
     int log2_side,
-    std::uint32_t id
+    std::uint32_t id,
+    std::uint8_t clut_psm = 0  // openrac_game_particle_psm's: CPSM, | 0x10 PSMCT32-kept pixels
 );
 
 // `draws`: the layers the game's renderers drew this frame (bit n = renderer::Bucket n; all bits
