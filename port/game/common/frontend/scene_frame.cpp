@@ -423,7 +423,7 @@ void set_camera(SceneFrame& frame) {
     // view is its middle.
     camera.projection = state.projection(
         (state.tan_half_fov_y > 0.0f ? state.tan_half_fov_x / state.tan_half_fov_y : 4.0f / 3.0f)
-            / picture_scale,
+            / (scene.full_width_world ? 1.0f : picture_scale),
         near_z,
         2000.0f
     );

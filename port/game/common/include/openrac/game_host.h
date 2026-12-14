@@ -1233,6 +1233,14 @@ int openrac_game_cutscene_widescreen(void);
  * the frame fills the width with the game's horizontal tangent, not widened. */
 void openrac_game_full_width_view(void);
 
+/* As openrac_game_full_width_view for the world's view only: the game's 2D (HUD, menus) keeps the
+ * 4:3 picture's shape and place rather than being stretched across (Deadlocked's 16:9 mode). */
+void openrac_game_full_width_world_view(void);
+
+/* The game's own picture shape (its Game Settings' 16:9 switch off): 1 shows the picture 4:3, side
+ * bars in a wider window, until 0. Movies keep their own shape. */
+void openrac_game_picture_4_3(int on);
+
 /* How many times the player's Field of View opens the gameplay camera's tangents (both of them),
  * at least 1: the frame's view tests open by as much, so that what the wider view shows is not
  * culled. 1 at 100%, below it, and while the setting does not apply (cutscenes, the debug camera). */

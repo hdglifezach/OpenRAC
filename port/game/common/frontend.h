@@ -305,6 +305,10 @@ void set_movie_playing(bool on);
 // 16:9 mode, openrac_game_full_width_view): the frame fills the width with the game's horizontal
 // tangent as it is, as a movie's does. Cleared when the tick is captured.
 void set_full_width_view();
+// As set_full_width_view for the world's view only: the 2D keeps the 4:3 picture's place and shape.
+void set_full_width_world_view();
+// The game's own picture shape: true holds a 4:3 picture (side bars) until it says false.
+void set_game_picture_4_3(bool on);
 
 // Window frames since the player got control in a scripted run (OPENRAC_PRESS's and OPENRAC_WRITE's
 // c entries), -1 before.

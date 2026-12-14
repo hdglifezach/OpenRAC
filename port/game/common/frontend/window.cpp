@@ -121,7 +121,7 @@ void apply_settings() {
             && SDL_GetWindowSize(g->window->sdl(), &w, &h) && h > 0) {
             SDL_SetWindowSize(
                 g->window->sdl(),
-                static_cast<int>(std::lround(static_cast<float>(h) * picture_aspect(w, h))),
+                static_cast<int>(std::lround(static_cast<float>(h) * settings::aspect_ratio(s, w, h))),
                 h
             );
         }

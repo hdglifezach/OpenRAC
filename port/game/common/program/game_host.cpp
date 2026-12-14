@@ -749,6 +749,26 @@ float openrac_game_picture_wider(void) {
     });
 }
 
+void openrac_game_picture_4_3(int on) {
+    c_boundary::call("openrac_game_picture_4_3", [&] {
+#ifdef OPENRAC_FRONTEND
+        frontend::set_game_picture_4_3(on != 0);
+#else
+        (void)on;
+#endif
+    });
+}
+
+void openrac_game_full_width_world_view(void) {
+    c_boundary::call("openrac_game_full_width_world_view", [&] {
+#ifdef OPENRAC_FRONTEND
+        if (g_window) {
+            frontend::set_full_width_world_view();
+        }
+#endif
+    });
+}
+
 void openrac_game_full_width_view(void) {
     c_boundary::call("openrac_game_full_width_view", [&] {
 #ifdef OPENRAC_FRONTEND

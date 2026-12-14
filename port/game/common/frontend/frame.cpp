@@ -3955,6 +3955,8 @@ void choose_repeat_frame(int level, bool debug) {
     k.movie = g->movie_playing;
     k.full_width = g->full_width_view;
     g->full_width_view = false;
+    k.full_width_world = g->full_width_world_view;
+    g->full_width_world_view = false;
     g->render.repeat_frame = !k.movie && picture == TickPicture::Repeat;
     g->render.overdraw = !k.movie && picture == TickPicture::Overdraw;
     // The picture stands, but the chip still took the images the tick's list sent: kept, a block

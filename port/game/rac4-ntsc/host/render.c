@@ -277,8 +277,29 @@ void func_004DF098__game(int a0);
 static unsigned g_frame = 1;
 static unsigned g_loading_frame = 0;
 
+/* The Game Settings page's 16:9 (WIDESCREEN) byte (the boot program's data, read at +0x1DEB of
+ * 0x00170000 wherever the game frames its view) is the picture's shape. On, the game narrows its
+ * vertical view for a television that stretches the picture to 16:9, as Going Commando's does
+ * (rac2/host/cutscene_wide.c): the port's world fills the width with the game's horizontal view
+ * rather than widening it again, which stretched the world, while the game's 2D keeps the 4:3
+ * picture's shape (it is not drawn squeezed for the television's stretch). Off, the picture is the
+ * game's 4:3, with side bars in a wider window. */
+#define GAME_WIDESCREEN 0x00171DEBu
+
 static void count_frames(unsigned frame) {
     g_frame = frame + 1;
+    /* 16:9 out of the box (the disc's default is off): set once, before any save card's own
+     * settings are read over it. */
+    static int widescreen_defaulted;
+    if (!widescreen_defaulted) {
+        widescreen_defaulted = 1;
+        GREF(uint8_t, GAME_WIDESCREEN) = 1;
+    }
+    const int wide = GREF(uint8_t, GAME_WIDESCREEN) != 0;
+    openrac_game_picture_4_3(!wide);
+    if (wide) {
+        openrac_game_full_width_world_view();
+    }
 }
 
 void rac4_loading_install(void) {
