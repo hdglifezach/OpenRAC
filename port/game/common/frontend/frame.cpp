@@ -411,6 +411,19 @@ public:
     void row(const std::uint8_t* d) { std::memcpy(row_.data(), d, 16); }
     void col(const std::uint8_t* d) { std::memcpy(col_.data(), d, 16); }
     void mode(std::uint32_t m) { mode_ = m & 3; }
+    // Double buffering: an UNPACK with FLG writes at TOPS, BASE then BASE + OFFSET in turn, flipped
+    // by each program the list starts.
+    void base(std::uint32_t imm) { base_ = imm & 0x3FF; }
+    void offset(std::uint32_t imm) {
+        offset_ = imm & 0x3FF;
+        dbf_ = false;
+        tops_ = base_;
+    }
+    void call() {
+        dbf_ = !dbf_;
+        tops_ = (base_ + (dbf_ ? offset_ : 0)) & 0x3FF;
+    }
+    std::uint32_t tops() const { return tops_; }
 
     // An UNPACK of `count` elements to VU address `address` (in quadwords), `masked` by STMASK.
     void unpack(
@@ -571,6 +584,15 @@ private:
         const std::uint32_t vi12 = (2 * vi13 + 5) & 0xFFFF;
         std::array<std::uint32_t, 4> vf01, vf11, vf12, vf13{}, vf14{};
         std::memcpy(vf01.data(), &mem_[(vi13 & (kQuads - 1)) * 4], 16);
+        // Its tag is a PACKED two-register (UV or NOP, XYZ2) pair with EOP, tag.w sprites (8 in the
+        // pyramid's rows). Anything else is not one of its rows: kicked as is, VU memory the port
+        // did not follow (a menu's) would send up to 65535 packets of garbage.
+        const std::uint32_t sprites = vf01[3] & 0xFFFF;
+        if ((vf01[0] & 0x7FFF) != 2 || ((vf01[0] >> 15) & 1) == 0 || ((vf01[1] >> 26) & 3) != 0
+            || (vf01[1] >> 28) != 2 || sprites == 0 || sprites > 64) {
+            vi14_ = (vi14_ + 10) & 0xFFFF;
+            return;
+        }
         std::memcpy(vf11.data(), &mem_[((vi13 + 1) & (kQuads - 1)) * 4], 16);
         std::memcpy(vf12.data(), &mem_[((vi13 + 2) & (kQuads - 1)) * 4], 16);
         store(vi13 + 5, vf01);
@@ -584,7 +606,7 @@ private:
         vf14[1] = vf11[2];
         vf14[2] = vf12[2];
         vf14[3] = bits(0.0f);
-        std::uint32_t n = vf01[3] & 0xFFFF;
+        std::uint32_t n = sprites;
         do {
             vf11[0] = bits(u);
             vf12[0] = bits(x);
@@ -608,6 +630,8 @@ private:
     std::array<std::uint32_t, kQuads * 4> mem_{};
     std::array<std::uint32_t, 4> row_{}, col_{};
     std::uint32_t cl_ = 1, wl_ = 1, mask_ = 0, mode_ = 0;
+    std::uint32_t base_ = 0, offset_ = 0, tops_ = 0;
+    bool dbf_ = false;
     std::uint32_t vi14_ = 0;
 };
 
@@ -1061,6 +1085,10 @@ void direct_packets(
             vu1->cycle(imm);
         } else if (vu1 && command == 0x05) {
             vu1->mode(imm);
+        } else if (vu1 && command == 0x03) {
+            vu1->base(imm);
+        } else if (vu1 && command == 0x02) {
+            vu1->offset(imm);
         }
         if (command == 0x20) {
             if (vu1 && at + 4 <= vif.size()) {
@@ -1144,7 +1172,13 @@ void direct_packets(
                 const std::uint32_t address = imm & 0x3FF;
                 const std::uint8_t* data = vif.data() + at;
                 if (vu1) {
-                    vu1->unpack(command, address, ((imm >> 14) & 1) != 0, count, data);
+                    vu1->unpack(
+                        command,
+                        ((imm >> 15) & 1) != 0 ? (address + vu1->tops()) & 0x3FF : address,
+                        ((imm >> 14) & 1) != 0,
+                        count,
+                        data
+                    );
                 }
                 if (vn == 3 && vl == 0 && count == 1 && address == 0) {
                     // A strip's GIF tag: a triangle strip (PRIM 4) of NLOOP vertices.
@@ -1194,7 +1228,11 @@ void direct_packets(
             // The first VU1 program the frame starts: the 2D data so far comes before the world.
             decoded.before_world = gif.size();
         }
+        if (vu1 && command == 0x17) {
+            vu1->call();
+        }
         if (vu1 && (command == 0x14 || command == 0x15)) {
+            vu1->call();
             // A kick program's packets go into the 2D path where its MSCAL is, each a DIRECT of
             // its own as the game's DIRECTs are.
             std::vector<std::vector<std::uint8_t>> kicked;
