@@ -513,8 +513,11 @@ void set_camera(SceneFrame& frame) {
                   owner.scene.select_visible_probe_regions(world_depth, input.camera);
               })
             : std::function<void(renderer::WorldDepth)>{};
-    // The 2D path's depth alpha (rac4's glow) needs the world's depth after the world is drawn.
-    if (input.depth_frame_alpha) {
+    // The 2D path's depth alpha (rac4's glow) needs the world's depth after the world is drawn: kept
+    // while the game uses it (renderer::g_depth_alpha_frame), not every frame (a second depth pass).
+    if (input.depth_frame_alpha && renderer::g_depth_alpha_frame != 0
+        && renderer::g_direct_frames - renderer::g_depth_alpha_frame
+               < renderer::kDepthAlphaKeepFrames) {
         const auto store = std::make_shared<renderer::WorldDepth>();
         const auto previous = input.after_world_depth;
         input.world_depth_store = store;

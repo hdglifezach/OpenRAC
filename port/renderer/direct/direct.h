@@ -803,6 +803,7 @@ private:
     // The render target as drawn so far, copied for a draw that reads the frame (frame_source).
     unsigned m_frame_copy = 0;
     unsigned m_previous_frame = 0;      // the last finished frame (FrameInput::previous_frame_buffer)
+    std::uint64_t m_previous_frame_used = 0;  // the 2D frame (g_direct_frames) that last read it
     int m_previous_frame_width = 0;     // its width
     int m_previous_frame_height = 0;    // its height
     int m_frame_copy_width = 0;   // its width

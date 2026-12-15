@@ -3276,6 +3276,7 @@ void GifInterpreter::emit_sprite(const GsVertex& a, const GsVertex& b) {
             || context().tex0.psm == gs::kPsmz16 || context().tex0.psm == gs::kPsmz16s)
         && (target == m_config.display_block || target == g_draw_buffer_block)) {
         m_depth_copied = true;
+        g_depth_alpha_frame = g_direct_frames;
         return;
     }
 
@@ -4081,6 +4082,7 @@ bool DirectRenderer::reads_frame_depth() const {
 }
 
 void DirectRenderer::render(const FrameInput& input, RenderState& state) {
+    ++g_direct_frames;
     m_destination_alpha = input.destination_alpha;
     // The world's depth is the HUD target's own only when nothing resolved the world into another
     // target first (the temporal resolve clears it); else the constant alpha stands in.
@@ -4115,8 +4117,10 @@ void DirectRenderer::render(const FrameInput& input, RenderState& state) {
     flush(state);
     publish_offscreen();
 
-    // The finished frame, for the next frame's reads of the buffer on screen.
-    if (input.previous_frame_buffer) {
+    // The finished frame, for the next frame's reads of the buffer on screen: only while the game
+    // reads that buffer (a full-frame copy each frame otherwise for nothing).
+    if (input.previous_frame_buffer && m_previous_frame_used != 0
+        && g_direct_frames - m_previous_frame_used < kDepthAlphaKeepFrames) {
         const int w = state.target.width;
         const int h = state.target.height;
         if (m_previous_frame == 0) {
@@ -4242,6 +4246,11 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
     // A textured draw binds what it samples on unit 0.
     if (s.textured) {
         glActiveTexture(GL_TEXTURE0);
+
+        // A read of the buffer on screen keeps the finished frame being copied for it (render).
+        if (s.previous_frame && m_frame != nullptr && m_frame->previous_frame_buffer) {
+            m_previous_frame_used = g_direct_frames;
+        }
 
         // The texture comes from the snapshot, a view picture, a kept picture, a target, the frame
         // or the pool.

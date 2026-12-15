@@ -229,6 +229,15 @@ struct WorldDepth {
     int height = 0;        // Height in pixels.
 };
 
+// The 2D path's frames (DirectRenderer::render), and the last of them in which the game rebuilt the
+// frame's alpha from its depth (the depth alpha: Deadlocked's Battledome glow, its zoomed scope; 0
+// never): the frontend keeps the world's depth for it (FrameInput::world_depth_store) only while the
+// game uses it, as that costs a second depth pass of the world.
+inline std::uint64_t g_direct_frames = 0;
+inline std::uint64_t g_depth_alpha_frame = 0;
+// Frames after the last use that the depth is still kept for.
+inline constexpr std::uint64_t kDepthAlphaKeepFrames = 120;
+
 // Everything one frame is drawn from: the game's packets, what was captured from the tick, and the
 // player's settings.
 struct FrameInput {
