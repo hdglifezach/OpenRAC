@@ -154,6 +154,7 @@ void GifInterpreter::clear() {
     m_vertices.clear();
     m_flat_sprites.clear();
     m_draws.clear();
+    m_remaps.clear();
     m_hud_side = 0;
     m_hud_stretch = false;
     m_hud_split = -1;
@@ -2762,6 +2763,21 @@ void GifInterpreter::ensure_draw() {
         s.target = offscreen_target();
         s.source = s.textured ? sampled_target(c.tex0.tbp0) : 0;
 
+        // A target read as PSMT8H: its pixels' alpha bytes index the CLUT (the chip reads bits 24
+        // to 31 of each 32-bit pixel). Kept per frame, one palette per CLUT read.
+        if (s.source != 0 && c.tex0.psm == gs::kPsmt8h) {
+            std::vector<std::uint32_t> palette = m_textures.palette(c.tex0, m_texa);
+            if (palette.size() == 256) {
+                const auto at = static_cast<std::size_t>(
+                    std::find(m_remaps.begin(), m_remaps.end(), palette) - m_remaps.begin()
+                );
+                if (at == m_remaps.size()) {
+                    m_remaps.push_back(std::move(palette));
+                }
+                s.remap = static_cast<std::uint32_t>(at + 1);
+            }
+        }
+
         // A recorded panel the game's packets name by a GS block (its FRAME) is sampled by that
         // block's TEXs from here on, in place of any block target drawn there before.
         if (m_recorded_target != 0 && is_offscreen(c.frame)) {
@@ -3759,6 +3775,8 @@ bool DirectRenderer::init(RenderState& state, std::string& error) {
         u.pixel_offset = p.uniform("pixel_offset");
         u.source_scale = p.uniform("source_scale");
         u.source_fix = p.uniform("source_fix");
+        u.clut_remap = p.uniform("clut_remap");
+        u.tex_clut = p.uniform("tex_clut");
     }
 
     m_masked = false;
@@ -4181,9 +4199,31 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
 
         glUniform1i(m_uniforms.tcc, s.tcc ? 1 : 0);
         glUniform1i(m_uniforms.tfx, static_cast<GLint>(s.combine));
-        glUniform1f(m_uniforms.tex_alpha_scale, s.texture_full_alpha ? 0.5f : 1.0f);
+        // A target keeps alpha as the chip's / 128 (0x80 a full byte), as a full-alpha texture does.
+        glUniform1f(
+            m_uniforms.tex_alpha_scale, s.texture_full_alpha || s.source != 0 ? 0.5f : 1.0f
+        );
         glUniform1i(m_uniforms.distance_field, s.distance_field ? 1 : 0);
         glUniform1i(m_uniforms.sharp_scale, s.sharp_scale ? 1 : 0);
+        glUniform1i(m_uniforms.clut_remap, s.remap != 0 ? 1 : 0);
+
+        // A PSMT8H read of a target: its palette on unit 4, read texel by texel.
+        if (s.remap != 0) {
+            const std::vector<std::uint32_t>& palette = m_interpreter->remap_palette(s.remap);
+            if (m_remap_texture == 0) {
+                glGenTextures(1, &m_remap_texture);
+            }
+            glActiveTexture(GL_TEXTURE0 + 4);
+            glBindTexture(GL_TEXTURE_2D, m_remap_texture);
+            glBindSampler(4, 0);
+            glTexImage2D(
+                GL_TEXTURE_2D, 0, GL_RGBA8, 256, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, palette.data()
+            );
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glUniform1i(m_uniforms.tex_clut, 4);
+            glActiveTexture(GL_TEXTURE0);
+        }
 
         // A glyph's distance field goes on unit 1, read smoothly and clamped.
         if (s.distance_field) {

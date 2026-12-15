@@ -224,6 +224,10 @@ public:
     // which the caller decides).
     void load_clut(const gs::Tex0& tex0);
 
+    // The colours (RGBA8 words, alpha in the chip's units) an indexed read of `tex0` looks its
+    // indices up in, in index order; empty when there is no CLUT for it.
+    std::vector<std::uint32_t> palette(const gs::Tex0& tex0, const gs::Texa& texa);
+
     // ---- What a draw samples ----
 
     // The texture TEX0 describes, converted with TEXA. Never 0: when nothing

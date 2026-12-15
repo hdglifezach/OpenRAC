@@ -32,6 +32,8 @@ uniform int textured;
 uniform int tcc;              // take alpha from the texture
 uniform int tfx;              // 0 modulate, 1 decal, 2 highlight, 3 highlight2
 uniform float tex_alpha_scale;  // 1: texture alpha in the chip's units; 0.5: 0..255
+uniform int clut_remap;       // the texture is a target read as PSMT8H: its alpha indexes tex_clut
+uniform sampler2D tex_clut;   // with clut_remap: the CLUT, 256 x 1, alpha in the chip's units
 uniform int fog_enable;
 uniform vec3 fog_colour;      // 0..255
 uniform int alpha_test;       // 0 off, else TEST.ATST (2 LESS ... 7 NOTEQUAL)
@@ -130,6 +132,11 @@ void main() {
 #endif
         {
             t.a *= tex_alpha_scale;
+            // PSMT8H: the chip reads each pixel's top byte (its alpha) as an index into the CLUT.
+            if (clut_remap != 0) {
+                int index = int(clamp(floor(t.a + 0.5), 0.0, 255.0));
+                t = texelFetch(tex_clut, ivec2(index, 0), 0) * 255.0;
+            }
         }
         // Byte RGB products are bounded by 255*255=65025 (<65504); alpha remains FP32.
         if (tfx == 0) {
