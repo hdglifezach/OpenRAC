@@ -232,7 +232,7 @@ struct WorldDepth {
 // The 2D path's frames (DirectRenderer::render), and the last of them in which the game rebuilt the
 // frame's alpha from its depth (the depth alpha: Deadlocked's Battledome glow, its zoomed scope; 0
 // never): the frontend keeps the world's depth for it (FrameInput::world_depth_store) only while the
-// game uses it, as that costs a second depth pass of the world.
+// game uses it (a depth copy each frame otherwise for nothing).
 inline std::uint64_t g_direct_frames = 0;
 inline std::uint64_t g_depth_alpha_frame = 0;
 // Frames after the last use that the depth is still kept for.
@@ -399,8 +399,9 @@ struct FrameInput {
     // (Deadlocked's zoomed rifle: a zoomed copy of the last frame lerped over this one, a radial blur
     // that feeds back): the 2D path reads that buffer as the last finished frame, not as this one.
     bool previous_frame_buffer = false;
-    // Filled by after_world_depth with the frame's single-sample world depth (the frontend wraps the
-    // hook when depth_frame_alpha is on); the 2D path's depth alpha reads it when it has one.
+    // Set by the frontend while the game uses the depth alpha: the renderer fills it with the frame's
+    // single-sample world depth, copied at the HUD boundary (Renderer::m_world_depth_copy); the 2D
+    // path's depth alpha reads it when it has one.
     std::shared_ptr<WorldDepth> world_depth_store;
     // Called with the target as drawn before the HUD's renderer (the world, without the 2D over
     // it): what a copy of the frame the game reads back should hold.
@@ -732,6 +733,9 @@ private:
     );
     // Depth for GPU probe selection, single-sampled.
     FrameBuffer m_selection_depth;
+    // The world's depth copied at the HUD boundary for FrameInput::world_depth_store (one blit, no
+    // depth prepass of its own).
+    FrameBuffer m_world_depth_copy;
     // Owns smooth normals and owns depth when it cannot borrow the world attachment.
     FrameBuffer m_surface_prepass;
     // True when the prepass borrows the frame's depth instead of owning one.

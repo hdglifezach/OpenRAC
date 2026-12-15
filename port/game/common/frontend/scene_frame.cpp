@@ -514,19 +514,13 @@ void set_camera(SceneFrame& frame) {
               })
             : std::function<void(renderer::WorldDepth)>{};
     // The 2D path's depth alpha (rac4's glow) needs the world's depth after the world is drawn: kept
-    // while the game uses it (renderer::g_depth_alpha_frame), not every frame (a second depth pass).
+    // while the game uses it (renderer::g_depth_alpha_frame), not every frame.
     if (input.depth_frame_alpha && renderer::g_depth_alpha_frame != 0
         && renderer::g_direct_frames - renderer::g_depth_alpha_frame
                < renderer::kDepthAlphaKeepFrames) {
-        const auto store = std::make_shared<renderer::WorldDepth>();
-        const auto previous = input.after_world_depth;
-        input.world_depth_store = store;
-        input.after_world_depth = [store, previous](renderer::WorldDepth world_depth) {
-            *store = world_depth;
-            if (previous) {
-                previous(world_depth);
-            }
-        };
+        // The renderer copies it at the HUD boundary (Renderer::m_world_depth_copy): no
+        // after_world_depth hook, which would make it draw a depth prepass of the whole world.
+        input.world_depth_store = std::make_shared<renderer::WorldDepth>();
     }
 }
 

@@ -499,6 +499,33 @@ void Renderer::render(const FrameInput& input, const RenderTarget& source) {
             }
         }
 
+        // The world's depth for the 2D path's depth alpha (FrameInput::world_depth_store), copied from
+        // the world's target before the temporal resolve clears it: one blit, not a depth prepass.
+        if (i == hud && input.world_depth_store) {
+            std::string error;
+            if ((m_world_depth_copy.width() == target.width
+                 && m_world_depth_copy.height() == target.height)
+                || m_world_depth_copy.create(target.width, target.height, error, 1, true)) {
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, target.framebuffer);
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_world_depth_copy.id());
+                glBlitFramebuffer(
+                    0,
+                    0,
+                    target.width,
+                    target.height,
+                    0,
+                    0,
+                    target.width,
+                    target.height,
+                    GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT,
+                    GL_NEAREST
+                );
+                *input.world_depth_store =
+                    WorldDepth{m_world_depth_copy.depth_texture(), target.width, target.height};
+                glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
+            }
+        }
+
         // Temporal reconstruction finishes before any HUD geometry uses display-resolution
         // coordinates.
         if (i == hud && input.world_resolve.record) {
@@ -626,6 +653,7 @@ void Renderer::clear_renderers() {
 void Renderer::release() {
     m_surface_prepass.release();
     m_selection_depth.release();
+    m_world_depth_copy.release();
 
     // Only a registered ambient occlusion has GL objects to free.
     if (m_ambient_occlusion != nullptr) {
