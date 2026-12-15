@@ -3329,7 +3329,7 @@ void GifInterpreter::emit_sprite(const GsVertex& a, const GsVertex& b) {
         && context().tex0.tbp0 != m_config.display_block
         && context().tex0.tbp0 != g_draw_buffer_block
         && !m_textures.picture_at(context().tex0.tbp0)
-        && sampled_target(context().tex0.tbp0) == 0
+        && sampled_target(target_key(context().tex0.tbp0, context().tex0.tbw)) == 0
         && std::llabs(static_cast<std::int64_t>(b.y) - static_cast<std::int64_t>(a.y)) / 16
                >= kFrameFillLines) {
         return;
@@ -3834,6 +3834,7 @@ bool DirectRenderer::init(RenderState& state, std::string& error) {
         u.tcc = p.uniform("tcc");
         u.tfx = p.uniform("tfx");
         u.tex_alpha_scale = p.uniform("tex_alpha_scale");
+        u.frame_alpha_on = p.uniform("frame_alpha_on");
         u.fog_enable = p.uniform("fog_enable");
         u.fog_colour = p.uniform("fog_colour");
         u.alpha_test = p.uniform("alpha_test");
@@ -4203,7 +4204,14 @@ const DirectRenderer::Offscreen& DirectRenderer::offscreen(std::uint32_t block) 
 
     glGenTextures(1, &o.texture);
     glBindTexture(GL_TEXTURE_2D, o.texture);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, size, size, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    // A width-keyed target (DirectConfig::width_keyed_blocks: Deadlocked's bloom) keeps alpha above
+    // 0x80 (1.0): its downsample writes 0xBE, which its threshold then reads. The rest stay RGBA8.
+    const auto& keyed = m_config.width_keyed_blocks;
+    const bool wide_alpha = std::find(keyed.begin(), keyed.end(), block & 0xFFFFFu) != keyed.end();
+    glTexImage2D(
+        GL_TEXTURE_2D, 0, wide_alpha ? GL_RGBA16F : GL_RGBA8, size, size, 0, GL_RGBA,
+        wide_alpha ? GL_FLOAT : GL_UNSIGNED_BYTE, nullptr
+    );
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glGenRenderbuffers(1, &o.depth);
@@ -4347,6 +4355,13 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
         glUniform1f(
             m_uniforms.tex_alpha_scale, s.texture_full_alpha || s.source != 0 ? 0.5f : 1.0f
         );
+        // The frame read into a width-keyed target (Deadlocked's bloom downsample, which weighs the
+        // frame by its alpha): the world is drawn natively and leaves no game alpha in the frame, so
+        // the read takes 0x80, what the world's opaque surfaces write on the chip. Only there.
+        const auto& keyed = m_config.width_keyed_blocks;
+        const bool bloom_read = s.frame_source && s.target != 0
+                                && std::find(keyed.begin(), keyed.end(), s.target & 0xFFFFFu) != keyed.end();
+        glUniform1i(m_uniforms.frame_alpha_on, bloom_read ? 1 : 0);
         glUniform1i(m_uniforms.distance_field, s.distance_field ? 1 : 0);
         glUniform1i(m_uniforms.sharp_scale, s.sharp_scale ? 1 : 0);
         glUniform1i(m_uniforms.clut_remap, s.remap != 0 ? 1 : 0);

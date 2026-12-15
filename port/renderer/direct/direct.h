@@ -857,7 +857,7 @@ private:
 
     // The uniform locations of one program.
     struct Uniforms {
-        int textured, tcc, tfx, tex_alpha_scale, fog_enable, fog_colour, alpha_test, alpha_ref,
+        int textured, tcc, tfx, tex_alpha_scale, frame_alpha_on, fog_enable, fog_colour, alpha_test, alpha_ref,
             alpha_keep_failing, distance_field, sharp_scale, tex_T1, pixel_offset, source_scale,
             source_fix, clut_remap, tex_clut, tex_depth, depth_nf, depth_clut, depth_clut_live;
     } m_uniforms{};  // those of the program in use
