@@ -415,6 +415,11 @@ public:
     // The screen-effect kickers resident in VU1 from boot (retail VU1 micro memory 0x7D0 to 0x7EB):
     // 0x7D0 resets the cursor, 0x7D2 kicks an A+D packet, 0x7D6 a row of tag.w sprites. The bloom's
     // downsample pyramid (blocks 0x3780, 0x3B80, 0x3F80) is drawn only by them.
+    // The bloom's pyramid draws its 128- and 64-wide levels at the bases of its 256-wide buffers.
+    std::vector<std::uint32_t> width_keyed_targets() const override {
+        return {0x3780, 0x3B80, 0x3F80};
+    }
+
     std::optional<KickPrograms> kick_programs() const override {
         // VU1 micro memory 0x7D0 to 0x7EA as retail holds it in levels (PCSX2 states, all alike).
         static constexpr std::uint32_t kCode[] = {

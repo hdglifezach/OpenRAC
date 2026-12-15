@@ -387,6 +387,10 @@ public:
     };
 
     virtual std::optional<KickPrograms> kick_programs() const { return std::nullopt; }
+    // Off-screen targets (GS blocks) the game draws at more than one width in a frame (a bloom
+    // pyramid's levels at one base): the 2D path keeps one target per block and width for them
+    // (renderer::DirectConfig::width_keyed_blocks).
+    virtual std::vector<std::uint32_t> width_keyed_targets() const { return {}; }
 
     // Returns the position anchor of an active particle record, or 0 for world-space particles.
     // Attached sprites can follow it from their first frame, before their slot has any history.

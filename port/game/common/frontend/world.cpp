@@ -422,6 +422,13 @@ gaddr occlusion_in_ram() {
                       : openrac_relocate_data(occlusion_address());
 }
 
+// The 2D path's configuration: the targets this game draws at more than one width (its profile).
+static renderer::DirectConfig hud_config() {
+    renderer::DirectConfig config;
+    config.width_keyed_blocks = g->render.profile->width_keyed_targets();
+    return config;
+}
+
 // Uploads a level's geometry; while the boot program runs (the title and the main menu), the title
 // world's, or level 0's when the title world was not extracted.
 void use_level(int number) {
@@ -505,7 +512,7 @@ void use_level(int number) {
             auto hud = std::make_unique<renderer::DirectRenderer>(
                 "hud",
                 renderer::Bucket::Hud,
-                renderer::DirectConfig{},
+                hud_config(),
                 renderer::DirectRenderer::Input::Vif
             );
             g->render.renderer->add(std::make_unique<renderer::DirectBackground>(*hud), error);
@@ -537,7 +544,7 @@ void use_level(int number) {
                 std::make_unique<renderer::DirectRenderer>(
                     "hud",
                     renderer::Bucket::Hud,
-                    renderer::DirectConfig{},
+                    hud_config(),
                     renderer::DirectRenderer::Input::Vif
                 ),
                 error
@@ -699,7 +706,7 @@ void use_level(int number) {
         auto hud = std::make_unique<renderer::DirectRenderer>(
             "hud",
             renderer::Bucket::Hud,
-            renderer::DirectConfig{},
+            hud_config(),
             renderer::DirectRenderer::Input::Vif
         );
         g->hud = hud.get();

@@ -113,6 +113,9 @@ struct DirectConfig {
     // other target is drawn off screen, to be sampled later, however wide it is (the save page
     // draws its 512 x 128 hint panel at 0x1E00, right after the draw buffer).
     std::uint32_t display_block = 0x0000;
+    // Off-screen targets drawn at more than one width (GameProfile::width_keyed_targets): each width
+    // is its own target, as the chip lays the same block out differently at another width.
+    std::vector<std::uint32_t> width_keyed_blocks;
 };
 
 // One vertex as the GPU gets it (32 bytes).
@@ -650,6 +653,9 @@ private:
     // The target a texture at block `tbp` is: a block drawn off-screen, or a recorded panel aliased
     // to it; 0 for neither.
     std::uint32_t sampled_target(std::uint32_t tbp) const;
+    // The id of the off-screen target at `block`, `width` 64-pixel units wide: the block, or for a
+    // block of DirectConfig::width_keyed_blocks the block with the width above kTargetBlockBits.
+    std::uint32_t target_key(std::uint32_t block, std::uint32_t width) const;
     bool is_offscreen(const gs::Frame& f) const;  // a target that is not one of the frame buffers
     // Whether a texture at `tbp` is a frame buffer or a copy of one; if so, where its texel (0, 0)
     // is in the frame.

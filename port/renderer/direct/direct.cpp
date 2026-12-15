@@ -2443,6 +2443,21 @@ void GifInterpreter::kick(bool draw) {
     }
 }
 
+// The bits of a target id that hold its GS block (target_key puts a width above them).
+constexpr std::uint32_t kTargetBlockBits = 20;
+constexpr std::uint32_t kTargetBlockMask = (1u << kTargetBlockBits) - 1;
+
+std::uint32_t GifInterpreter::target_key(std::uint32_t block, std::uint32_t width) const {
+    const auto& keyed = m_config.width_keyed_blocks;
+
+    // Most targets are one per block.
+    if (std::find(keyed.begin(), keyed.end(), block) == keyed.end()) {
+        return block;
+    }
+
+    return block | (width << kTargetBlockBits);
+}
+
 std::uint32_t GifInterpreter::sampled_target(std::uint32_t tbp) const {
     // A block drawn into off-screen is that target.
     if (std::find(m_offscreen.begin(), m_offscreen.end(), tbp) != m_offscreen.end()) {
@@ -2476,7 +2491,7 @@ std::uint32_t GifInterpreter::offscreen_target() const {
 
     const gs::Frame& f = context().frame;
 
-    return is_offscreen(f) ? f.fbp * 32 : 0;
+    return is_offscreen(f) ? target_key(f.fbp * 32, f.fbw) : 0;
 }
 
 void GifInterpreter::overwritten(
@@ -2502,7 +2517,7 @@ void GifInterpreter::overwritten(
     std::erase_if(m_frame_copies, [&](const FrameCopy& f) { return covered(f.dbp); });
     const std::size_t targets = m_offscreen.size();
 
-    std::erase_if(m_offscreen, covered);
+    std::erase_if(m_offscreen, [&](std::uint32_t id) { return covered(id & kTargetBlockMask); });
     std::erase_if(m_panel_alias, [&](const auto& a) { return covered(a.first); });
     // A target the transfer only reuses part of keeps what was drawn there for the world's quads
     // that sampled it before (take_drawn_blocks); one a texture starts at is that texture now.
@@ -2788,7 +2803,7 @@ void GifInterpreter::ensure_draw() {
         int frame_y = 0;
 
         s.target = offscreen_target();
-        s.source = s.textured ? sampled_target(c.tex0.tbp0) : 0;
+        s.source = s.textured ? sampled_target(target_key(c.tex0.tbp0, c.tex0.tbw)) : 0;
 
         // A target read as PSMT8H: its pixels' alpha bytes index the CLUT (the chip reads bits 24
         // to 31 of each 32-bit pixel). Kept per frame, one palette per CLUT read.
@@ -2822,7 +2837,9 @@ void GifInterpreter::ensure_draw() {
                 at->second = m_recorded_target;
             }
 
-            std::erase(m_offscreen, block);
+            std::erase_if(m_offscreen, [&](std::uint32_t id) {
+                return (id & kTargetBlockMask) == block;
+            });
             std::erase(m_drawn, block);
         }
 
