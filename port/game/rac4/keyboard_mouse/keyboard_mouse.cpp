@@ -171,10 +171,10 @@ struct PadKey {
 };
 
 constexpr std::array<PadKey, 4> kPadKeys = {{
-    {"dpad_up", "ArrowUp", kbm::kUp},
-    {"dpad_down", "ArrowDown", kbm::kDown},
-    {"dpad_left", "ArrowLeft", kbm::kLeft},
-    {"dpad_right", "ArrowRight", kbm::kRight},
+    {"dpad_up", "ArrowUp,KeyT", kbm::kUp},
+    {"dpad_down", "ArrowDown,KeyG", kbm::kDown},
+    {"dpad_left", "ArrowLeft,KeyZ", kbm::kLeft},
+    {"dpad_right", "ArrowRight,KeyX", kbm::kRight},
 }};
 
 // Pad key i's bit in the tick's held set, after the actions' own bits: the latch (a key held as the
@@ -207,7 +207,7 @@ void apply_rac4_defaults(kbm::Settings& s) {
     }
     if (binds[idx(Action::Strafe)][0] == kShiftLeft
         && binds[idx(Action::Walk)][0] == kAltLeft) {
-        binds[idx(Action::Walk)] = {kShiftLeft, kAltLeft};
+        binds[idx(Action::Walk)] = {kShiftLeft, 0};   // not Alt: easy to hit by accident and a Windows shortcut key
         binds[idx(Action::Strafe)] = {0, 0};
     }
 }

@@ -646,7 +646,7 @@
       "games": [
         "rac4"
       ],
-      "default": "ArrowUp",
+      "default": "ArrowUp,KeyT",
       "group": "play",
       "description": "D-pad up in play: a command to your bots (the game shows it at the D-pad on screen). In menus the arrows move as before."
     },
@@ -658,7 +658,7 @@
       "games": [
         "rac4"
       ],
-      "default": "ArrowDown",
+      "default": "ArrowDown,KeyG",
       "group": "play",
       "description": "D-pad down in play: your bots regroup, or revive you."
     },
@@ -670,7 +670,7 @@
       "games": [
         "rac4"
       ],
-      "default": "ArrowLeft",
+      "default": "ArrowLeft,KeyZ",
       "group": "play",
       "description": "D-pad left in play: your bots' EMP blast (shielded turrets and robots)."
     },
@@ -682,7 +682,7 @@
       "games": [
         "rac4"
       ],
-      "default": "ArrowRight",
+      "default": "ArrowRight,KeyX",
       "group": "play",
       "description": "D-pad right in play: your bots hack, or turn a bolt crank."
     },
