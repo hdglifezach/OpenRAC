@@ -2737,8 +2737,9 @@ DirectVertex GifInterpreter::convert(const GsVertex& v) const {
     int frame_x = 0;
     int frame_y = 0;
 
-    // A texel of an off-screen target maps onto the target's square.
-    if (attributes().tme && sampled_target(c.tex0.tbp0) != 0) {
+    // A texel of an off-screen target maps onto the target's square (a width-keyed target is found
+    // by its block and width: Deadlocked's bloom levels).
+    if (attributes().tme && sampled_target(target_key(c.tex0.tbp0, c.tex0.tbw)) != 0) {
         // A texel of an off-screen target: its pixel, over the target's square (first row on top,
         // as it was drawn).
         const float u = attributes().fst ? static_cast<float>(v.u) / 16.0f
