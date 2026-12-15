@@ -73,6 +73,7 @@ enum class SourceScale : int {
     WeightFix = 4,    // the colour written is FIX itself, for DST_COLOR
     Over = 5,         // (Cs - Cd) As + Cd: Cs As a hair low, so GL's rounding cuts as the chip
     DepthAlpha = 7,   // Cs times the depth alpha of the world's depth under the pixel (Ad)
+    DepthAlphaLerp = 8,  // (Cs - Cd) Ad + Cd with that Ad: Cs out with Ad as its alpha, GL lerps by it
 };
 
 // A blend as GL draws it: its factors and equation, and what the shader does to the source first.

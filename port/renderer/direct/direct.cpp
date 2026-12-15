@@ -4317,8 +4317,12 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
         // constant below.
         bool depth_alpha = false;
 
+        // (Cs - Cd) Ad + Cd (the zoomed rifle's radial blur, a zoomed copy of the last frame lerped
+        // over this one by the depth alpha): the shader writes Ad as the source's alpha and GL lerps.
+        const bool depth_lerp = b.src == GL_DST_ALPHA && b.dst == GL_ONE_MINUS_DST_ALPHA
+                                && b.equation == GL_FUNC_ADD;
         if (s.depth_alpha && s.target == 0 && m_depth_alpha && !m_depth_copy_failed && b.src == GL_DST_ALPHA
-            && b.dst != GL_DST_ALPHA && b.dst != GL_ONE_MINUS_DST_ALPHA
+            && (depth_lerp || (b.dst != GL_DST_ALPHA && b.dst != GL_ONE_MINUS_DST_ALPHA))
             && b.source_scale == SourceScale::None) {
             if (!m_depth_copy_made) {
                 m_depth_texture_in_use = 0;
@@ -4338,8 +4342,14 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
 
             if (m_depth_copy_made) {
                 depth_alpha = true;
-                b.src = GL_ONE;
-                b.source_scale = SourceScale::DepthAlpha;
+                if (depth_lerp) {
+                    b.src = GL_SRC_ALPHA;
+                    b.dst = GL_ONE_MINUS_SRC_ALPHA;
+                    b.source_scale = SourceScale::DepthAlphaLerp;
+                } else {
+                    b.src = GL_ONE;
+                    b.source_scale = SourceScale::DepthAlpha;
+                }
                 glActiveTexture(GL_TEXTURE0 + 3);
                 glBindTexture(GL_TEXTURE_2D, m_depth_texture_in_use);
                 glBindSampler(3, 0);

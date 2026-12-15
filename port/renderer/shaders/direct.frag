@@ -73,7 +73,7 @@ const float kDepthAlphaClut[256] = float[256](
     2.0, 2.0, 2.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0
 );
 
-float depth_alpha_from_world() {
+float depth_alpha_from_world(bool glow) {
     ivec2 pixel = clamp(ivec2(gl_FragCoord.xy), ivec2(0), textureSize(tex_depth, 0) - 1);
     float depth = texelFetch(tex_depth, pixel, 0).r;
     float n = depth_nf.x;
@@ -84,7 +84,8 @@ float depth_alpha_from_world() {
     float index = floor(z / 256.0);
     // The glow sprites sit at Z 0xFFFF with ZTST GEQUAL: nearer pixels (z >= 0x10000) fail the depth
     // test and get no glow at all; the rest weigh Cs by the CLUT.
-    float ad = z < 65536.0 ? kDepthAlphaClut[int(index)] : 0.0;
+    // Anything else reads the rebuilt alpha itself: nearer pixels hold the Z's middle byte.
+    float ad = z < 65536.0 ? kDepthAlphaClut[int(index)] : (glow ? 0.0 : mod(index, 256.0));
     return ad / 128.0;
 }
 
@@ -286,7 +287,11 @@ void main() {
         c.rgb = max(c.rgb * min(c.a, 128.0) / 128.0 - 0.498, 0.0);
     } else if (source_scale == 7) {
         // Cs * Ad with the depth alpha, (Cs * Ad) >> 7, for a glow over the frame's depth.
-        c.rgb = min(floor(c.rgb * depth_alpha_from_world()), 255.0);
+        c.rgb = min(floor(c.rgb * depth_alpha_from_world(true)), 255.0);
+    } else if (source_scale == 8) {
+        // (Cs - Cd) Ad + Cd: Cs with Ad as its alpha for GL's SRC_ALPHA lerp (Ad above 1 stops at 1).
+        out_colour = vec4(c.rgb / 255.0, min(depth_alpha_from_world(false), 1.0));
+        return;
     } else if (source_scale == 6) {
         // Full-range destination alpha (0..255 stored in 0..1) for a following shader-blended
         // DestinationAlpha strip (e.g. ALPHA 0x51), so Ad > 0x80 is not clamped by RGBA8.
