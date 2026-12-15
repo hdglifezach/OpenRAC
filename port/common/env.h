@@ -274,6 +274,7 @@ enum class Var : std::uint16_t {
     VkSurfaceScratchOff,
     VkSurfaceScratchStats,
     VkUniformReuseOff,
+    Vu1Kick,
     VulkanLibrary,
     VulkanPipelineCache,
     VulkanValidation,
