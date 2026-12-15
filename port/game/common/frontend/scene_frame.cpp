@@ -522,6 +522,14 @@ void set_camera(SceneFrame& frame) {
         // after_world_depth hook, which would make it draw a depth prepass of the whole world.
         input.world_depth_store = std::make_shared<renderer::WorldDepth>();
     }
+    // Deadlocked's bloom reads the world's game alpha (FrameInput::world_alpha_store): asked for
+    // while the bloom runs (renderer::g_bloom_alpha_frame), on a frame that is cleared.
+    input.world_alpha_store = {};
+    if (!input.world_alpha && !input.keep_colour && renderer::g_bloom_alpha_frame != 0
+        && renderer::g_direct_frames - renderer::g_bloom_alpha_frame
+               < renderer::kDepthAlphaKeepFrames) {
+        input.world_alpha_store = std::make_shared<renderer::WorldDepth>();
+    }
 }
 
 // ---- World recording ----

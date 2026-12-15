@@ -244,11 +244,13 @@ void Renderer::render(const FrameInput& input, const RenderTarget& source) {
         glDisable(GL_SCISSOR_TEST);
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         glDepthMask(GL_TRUE);
+        // A world that writes its game alpha for the bloom (FrameInput::world_alpha_store) starts
+        // from 0 where it draws nothing; the HUD boundary puts the clear's alpha back.
         glClearColor(
             input.clear_colour[0],
             input.clear_colour[1],
             input.clear_colour[2],
-            input.clear_colour[3]
+            input.world_alpha_store && !input.keep_colour ? 0.0f : input.clear_colour[3]
         );
         // Reversed depth: nothing is in front of 0, and the tests are GEQUAL.
         glClearDepth(0.0);
@@ -526,6 +528,39 @@ void Renderer::render(const FrameInput& input, const RenderTarget& source) {
             }
         }
 
+        // The world's game alpha for the bloom's frame read (FrameInput::world_alpha_store): the
+        // frame copied as the world left it, then its alpha cleared back to the clear's, so no other
+        // reader of the frame's alpha sees the world's.
+        if (i == hud && input.world_alpha_store && !input.keep_colour) {
+            std::string error;
+            if ((m_world_alpha_copy.width() == target.width
+                 && m_world_alpha_copy.height() == target.height)
+                || m_world_alpha_copy.create_colour(target.width, target.height, error)) {
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, target.framebuffer);
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_world_alpha_copy.id());
+                glBlitFramebuffer(
+                    0,
+                    0,
+                    target.width,
+                    target.height,
+                    0,
+                    0,
+                    target.width,
+                    target.height,
+                    GL_COLOR_BUFFER_BIT,
+                    GL_NEAREST
+                );
+                *input.world_alpha_store =
+                    WorldDepth{m_world_alpha_copy.colour_texture(), target.width, target.height};
+            }
+            glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
+            glDisable(GL_SCISSOR_TEST);
+            glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
+            glClearColor(0.0f, 0.0f, 0.0f, input.clear_colour[3]);
+            glClear(GL_COLOR_BUFFER_BIT);
+            glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        }
+
         // Temporal reconstruction finishes before any HUD geometry uses display-resolution
         // coordinates.
         if (i == hud && input.world_resolve.record) {
@@ -654,6 +689,7 @@ void Renderer::release() {
     m_surface_prepass.release();
     m_selection_depth.release();
     m_world_depth_copy.release();
+    m_world_alpha_copy.release();
 
     // Only a registered ambient occlusion has GL objects to free.
     if (m_ambient_occlusion != nullptr) {

@@ -30,7 +30,7 @@ uniform sampler2D tex_T0;
 uniform vec4 material_colour;
 uniform int cutout;
 // A world that writes the game's own alpha into the frame (Deadlocked: FrameInput::world_alpha off):
-// its opaque texels write the export's per-texel alpha (LevelData::image_frame_alpha, unit 13, in
+// its opaque texels write the export's per-texel alpha (LevelData::image_frame_alpha, unit 17, in
 // bytes over 255, emissive panels 0xFF), or 0 where a texture keeps none, so the frame's other alpha
 // readers see what they saw before; Deadlocked's bloom reads it (direct.frag frame_alpha_on).
 uniform sampler2D frame_alpha_texture;

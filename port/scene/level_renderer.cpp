@@ -2261,10 +2261,16 @@ void LevelScene::draw_visible_layer(
             }
         }
     };
-    // A world whose game keeps the frame's alpha (FrameInput::world_alpha off: Deadlocked) writes
-    // the game's own alpha there instead (mesh.frag frame_alpha_game): its opaque texels the
-    // export's per-texel alpha, 0 where a texture keeps none; its blended passes keep the frame's.
-    const bool game_alpha = !input.world_alpha;
+    // A world that keeps the frame's alpha (FrameInput::world_alpha) writes colour only, unless the
+    // bloom wants its game alpha (FrameInput::world_alpha_store): then its opaque texels write the
+    // export's per-texel alpha (mesh.frag frame_alpha_game, 0 where a texture keeps none) and its
+    // blended passes keep the frame's.
+    const bool game_alpha =
+        !input.world_alpha && input.world_alpha_store != nullptr && !input.keep_colour;
+    const bool alpha_off = !input.world_alpha && !game_alpha;
+    if (alpha_off) {
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
+    }
     glActiveTexture(GL_TEXTURE0 + kLightUnit);
     glBindTexture(GL_TEXTURE_2D, m_lights);
     if (palettes || colour_batch) {
@@ -2598,7 +2604,7 @@ void LevelScene::draw_visible_layer(
                 if (depth_copies) {
                     // A depth-only copy (blend 6) writes no colour.
                     const GLboolean writes = g.blend == 6 ? GL_FALSE : GL_TRUE;
-                    glColorMask(writes, writes, writes, writes);
+                    glColorMask(writes, writes, writes, writes && !alpha_off);
                 }
                 if (effects && !opaque_fragment) {
                     // Additive: the shader writes Cs * As (mesh.frag, effect_additive).
@@ -2775,8 +2781,8 @@ void LevelScene::draw_visible_layer(
                             if (gl_alpha != set_frame_alpha_texture) {
                                 glUniform1i(program->uniform("frame_alpha_live"), has ? 1 : 0);
                                 if (has) {
-                                    glUniform1i(program->uniform("frame_alpha_texture"), 13);
-                                    glActiveTexture(GL_TEXTURE0 + 13);
+                                    glUniform1i(program->uniform("frame_alpha_texture"), kFrameAlphaUnit);
+                                    glActiveTexture(GL_TEXTURE0 + kFrameAlphaUnit);
                                     glBindTexture(GL_TEXTURE_2D, gl_alpha);
                                     glActiveTexture(GL_TEXTURE0);
                                 }
@@ -2990,7 +2996,7 @@ void LevelScene::draw_visible_layer(
     glDisable(GL_BLEND);
     glDepthMask(GL_TRUE);
     // The colour writes the copies turned off come back on.
-    if (depth_copies) {
+    if (depth_copies || alpha_off) {
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     }
     glDepthFunc(GL_GEQUAL);

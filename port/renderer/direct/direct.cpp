@@ -3835,6 +3835,8 @@ bool DirectRenderer::init(RenderState& state, std::string& error) {
         u.tfx = p.uniform("tfx");
         u.tex_alpha_scale = p.uniform("tex_alpha_scale");
         u.frame_alpha_on = p.uniform("frame_alpha_on");
+        u.world_alpha_live = p.uniform("world_alpha_live");
+        u.tex_world_alpha = p.uniform("tex_world_alpha");
         u.fog_enable = p.uniform("fog_enable");
         u.fog_colour = p.uniform("fog_colour");
         u.alpha_test = p.uniform("alpha_test");
@@ -4356,12 +4358,27 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
             m_uniforms.tex_alpha_scale, s.texture_full_alpha || s.source != 0 ? 0.5f : 1.0f
         );
         // The frame read into a width-keyed target (Deadlocked's bloom downsample, which weighs the
-        // frame by its alpha): the read takes the game alpha the native world wrote (0xFF on its
-        // emissive texels), at least 0x80, what the chip's opaque surfaces write. Only there.
+        // frame by its alpha): the read takes the game alpha the native world wrote, kept aside for
+        // it (FrameInput::world_alpha_store: 0xFF on emissive texels), and at least 0x80, what the
+        // chip's opaque surfaces write. Only there; the frame's own alpha is left as it was.
         const auto& keyed = m_config.width_keyed_blocks;
         const bool bloom_read = s.frame_source && s.target != 0
                                 && std::find(keyed.begin(), keyed.end(), s.target & 0xFFFFFu) != keyed.end();
         glUniform1i(m_uniforms.frame_alpha_on, bloom_read ? 1 : 0);
+        const unsigned world_alpha = bloom_read && m_frame != nullptr && m_frame->world_alpha_store
+                                         ? m_frame->world_alpha_store->texture
+                                         : 0u;
+        if (bloom_read) {
+            g_bloom_alpha_frame = g_direct_frames;
+        }
+        glUniform1i(m_uniforms.world_alpha_live, world_alpha != 0 ? 1 : 0);
+        if (world_alpha != 0) {
+            glActiveTexture(GL_TEXTURE0 + 6);
+            glBindTexture(GL_TEXTURE_2D, world_alpha);
+            glBindSampler(6, 0);
+            glUniform1i(m_uniforms.tex_world_alpha, 6);
+            glActiveTexture(GL_TEXTURE0);
+        }
         glUniform1i(m_uniforms.distance_field, s.distance_field ? 1 : 0);
         glUniform1i(m_uniforms.sharp_scale, s.sharp_scale ? 1 : 0);
         glUniform1i(m_uniforms.clut_remap, s.remap != 0 ? 1 : 0);

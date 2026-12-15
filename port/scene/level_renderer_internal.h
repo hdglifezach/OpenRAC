@@ -30,6 +30,9 @@ inline constexpr gl::GLenum kPaletteUnit = 1;
 // The ties' lit colours: RGBA8, one texel per colour, this many a row.
 inline constexpr int kLightWidth = 1024;
 inline constexpr gl::GLenum kLightUnit = 2;
+// The game's per-texel alpha (LevelData::image_frame_alpha, mesh.frag frame_alpha_texture): clear of
+// the palette, lights, shadows (6-10), the upscaled texture colours (13) and the enhanced passes.
+inline constexpr gl::GLenum kFrameAlphaUnit = 17;
 
 inline const void* offset(std::size_t bytes) {
     return reinterpret_cast<const void*>(bytes);

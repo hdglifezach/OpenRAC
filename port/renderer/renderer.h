@@ -237,6 +237,9 @@ inline std::uint64_t g_direct_frames = 0;
 inline std::uint64_t g_depth_alpha_frame = 0;
 // Frames after the last use that the depth is still kept for.
 inline constexpr std::uint64_t kDepthAlphaKeepFrames = 120;
+// The last of the 2D path's frames in which Deadlocked's bloom read the frame (0 never): the frontend
+// asks for the world's game alpha (FrameInput::world_alpha_store) only while it does, for as long.
+inline std::uint64_t g_bloom_alpha_frame = 0;
 
 // Everything one frame is drawn from: the game's packets, what was captured from the tick, and the
 // player's settings.
@@ -405,6 +408,12 @@ struct FrameInput {
     // single-sample world depth, copied at the HUD boundary (Renderer::m_world_depth_copy); the 2D
     // path's depth alpha reads it when it has one.
     std::shared_ptr<WorldDepth> world_depth_store;
+    // Set by the frontend while Deadlocked's bloom reads the frame (renderer::g_bloom_alpha_frame), for
+    // a world that keeps the frame's alpha (world_alpha off): the world's opaque texels write the
+    // game's own alpha (the export's per-texel alpha), the renderer copies the frame into this at the
+    // HUD boundary (Renderer::m_world_alpha_copy) and clears the frame's alpha back to the clear's, so
+    // only the bloom's frame read sees it (direct.frag frame_alpha_on).
+    std::shared_ptr<WorldDepth> world_alpha_store;
     // Called with the target as drawn before the HUD's renderer (the world, without the 2D over
     // it): what a copy of the frame the game reads back should hold.
     std::function<void(const RenderTarget&)> before_hud;
@@ -738,6 +747,8 @@ private:
     // The world's depth copied at the HUD boundary for FrameInput::world_depth_store (one blit, no
     // depth prepass of its own).
     FrameBuffer m_world_depth_copy;
+    // The world's colour and game alpha copied at the HUD boundary for FrameInput::world_alpha_store.
+    FrameBuffer m_world_alpha_copy;
     // Owns smooth normals and owns depth when it cannot borrow the world attachment.
     FrameBuffer m_surface_prepass;
     // True when the prepass borrows the frame's depth instead of owning one.
