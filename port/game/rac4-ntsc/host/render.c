@@ -256,6 +256,70 @@ int func_L00_00607BF0(void) {
     return 0;
 }
 
+/* The levels' world quad (func_L00_005B59E0, the boot program's func_0044DB58: a0 the list, a1 a quad
+ * record as rac3's DrawWorldQuad takes: four corners (+0x00), four RGBA words (+0x40), four ST pairs
+ * (+0x50), then CLAMP_1, TEX0_1, TEX1_1 and ALPHA_1 (+0x70..+0x88); a2, when set, a matrix the
+ * corners go through first) appends its corners for a VU1 program, which the port does not run.
+ * The flight between planets draws the destination this way: the planet's update (the levels' copy
+ * of func_004F5E48, level 0's 0x00688010) faces a quad to the camera, textured with the picture the
+ * flight's state holds (level 0's 0x00335FF8: +0 the picture, +8 the TEX0 func_004F3440 took for it;
+ * a picture starts with the word 0x50494632, its CLUT at +0x20 and its 8-bit pixels at +0x420).
+ * That quad is drawn natively from the picture, as rac3-pal's flight planet; any other goes the
+ * game's way. */
+#define FLIGHT_STATE 0x00335FF8u
+#define PICTURE_MAGIC 0x50494632u /* a picture's first word, as the game checks it */
+
+void func_L00_005B59E0__game(int a0, int a1, int a2, int a3);
+
+static int flight_planet_quad(gaddr record, gaddr matrix) {
+    const gaddr state = L00(FLIGHT_STATE);
+    if (record == 0 || state == 0 || state + 0x10u > 0x02000000u) {
+        return 0;
+    }
+    openrac_game_quad q;
+    memset(&q, 0, sizeof(q));
+    memcpy(&q.tex0, G(record + 0x78u), 8);
+    const gaddr picture = GREF(gaddr, state);
+    if (q.tex0 == 0 || GREF(uint64_t, state + 8u) != q.tex0 || picture < 0x00100000u
+        || picture + 0x420u > 0x02000000u || GREF(uint32_t, picture) != PICTURE_MAGIC
+        || ((q.tex0 >> 20) & 0x3Fu) != 0x13u) {
+        return 0;
+    }
+    const uint32_t width = 1u << ((q.tex0 >> 26) & 0xFu), height = 1u << ((q.tex0 >> 30) & 0xFu);
+    if (picture + 0x420u + width * height > 0x02000000u) {
+        return 0;
+    }
+    memcpy(q.corner, G(record), sizeof(q.corner));
+    if (matrix != 0) {
+        float m[16];
+        memcpy(m, G(matrix), sizeof(m));
+        for (int k = 0; k < 4; ++k) {
+            const float x = q.corner[k][0], y = q.corner[k][1], z = q.corner[k][2],
+                        w = q.corner[k][3];
+            for (int i = 0; i < 4; ++i) {
+                q.corner[k][i] = x * m[i] + y * m[4 + i] + z * m[8 + i] + w * m[12 + i];
+            }
+        }
+    }
+    memcpy(q.rgba, G(record + 0x40u), sizeof(q.rgba));
+    memcpy(q.st, G(record + 0x50u), sizeof(q.st));
+    memcpy(&q.clamp, G(record + 0x70u), 8);
+    memcpy(&q.tex1, G(record + 0x80u), 8);
+    memcpy(&q.alpha, G(record + 0x88u), 8);
+    q.clut = picture + 0x20u;
+    q.pixels = picture + 0x420u;
+    q.source = 1;
+    q.id = 0x10000000u | ((state >> 4) & 0x0FFFFFFFu);
+    openrac_game_effect_quad(&q);
+    return 1;
+}
+
+void func_L00_005B59E0(int a0, int a1, int a2, int a3) {
+    if (!flight_planet_quad((gaddr)a1, (gaddr)a2)) {
+        func_L00_005B59E0__game(a0, a1, a2, a3);
+    }
+}
+
 /* The loading screen between levels (the flight to Dreadzone Station after a New Game): the boot
  * program's func_004F5C80 runs once a frame while it shows, and nowhere else (PCSX2: 60 calls a
  * second over the flight, none in Boot Camp). Its mobys (the planet 7683 and the ship 10086 of
