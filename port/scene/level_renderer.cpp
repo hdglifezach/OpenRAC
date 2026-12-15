@@ -345,6 +345,18 @@ void LevelScene::add_textures(
             && level.images[i].width > 0) {
             textures.set_blocks(m_textures.back(), level.image_blocks[i]);
         }
+        // The game's per-texel alpha past 0x80, for the frame's alpha (mesh.frag frame_alpha).
+        m_frame_alpha.push_back(
+            i < level.image_frame_alpha.size() && level.image_frame_alpha[i].width > 0
+                ? textures.add(
+                      level.image_frame_alpha[i],
+                      renderer::AlphaScale::Full,
+                      level.image_paths[i] + "#frame_alpha",
+                      false,
+                      true
+                  )
+                : m_white
+        );
     }
 }
 
@@ -1051,8 +1063,12 @@ void LevelScene::release_textures(renderer::TexturePool& textures) {
     for (const renderer::TextureHandle texture : m_textures) {
         textures.remove(texture);
     }
+    for (const renderer::TextureHandle texture : m_frame_alpha) {
+        textures.remove(texture);
+    }
     textures.remove(m_white);
     m_textures.clear();
+    m_frame_alpha.clear();
     m_variants.clear();
     m_white = 0;
 }
@@ -2245,11 +2261,10 @@ void LevelScene::draw_visible_layer(
             }
         }
     };
-    // A world that keeps the frame's alpha (FrameInput::world_alpha) writes colour only.
-    const bool alpha_off = !input.world_alpha;
-    if (alpha_off) {
-        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
-    }
+    // A world whose game keeps the frame's alpha (FrameInput::world_alpha off: Deadlocked) writes
+    // the game's own alpha there instead (mesh.frag frame_alpha_game): its opaque texels the
+    // export's per-texel alpha, 0 where a texture keeps none; its blended passes keep the frame's.
+    const bool game_alpha = !input.world_alpha;
     glActiveTexture(GL_TEXTURE0 + kLightUnit);
     glBindTexture(GL_TEXTURE_2D, m_lights);
     if (palettes || colour_batch) {
@@ -2281,6 +2296,7 @@ void LevelScene::draw_visible_layer(
     renderer::TextureHandle set_texture = 0;  // bound on unit 0 (and its colours) for `program`
     int set_wrap = -1;                        // and its clamp: bit 0 across, bit 1 down
     unsigned set_emission_texture = 0;
+    unsigned set_frame_alpha_texture = ~0u;
     int set_cutout = -1;
     decltype(Material::colour) set_colour{};
     bool colour_set = false;
@@ -2457,6 +2473,7 @@ void LevelScene::draw_visible_layer(
             set_wrap = -1;
             set_cutout = -1;
             colour_set = false;
+            set_frame_alpha_texture = ~0u;
         }
         if (force_probe_fallback) {
             glUniform1i(program->uniform("probe_mode"), 0);
@@ -2487,6 +2504,7 @@ void LevelScene::draw_visible_layer(
         glUniform1i(program->uniform("glow_pass"), mobys && pass == 1 ? 1 : 0);
         glUniform1i(program->uniform("translucent_pass"), translucent ? 1 : 0);
         glUniform1i(program->uniform("effect_pass"), effects ? 1 : 0);
+        glUniform1i(program->uniform("frame_alpha_game"), game_alpha ? 1 : 0);
         if (mobys ? pass >= 1 : pass >= 2) {
             glEnable(GL_BLEND);
             glBlendEquation(GL_FUNC_ADD);
@@ -2566,6 +2584,7 @@ void LevelScene::draw_visible_layer(
                         set_wrap = -1;
                         set_cutout = -1;
                         colour_set = false;
+                        set_frame_alpha_texture = ~0u;
                         cutout = program->uniform("cutout");
                         colour = program->uniform("material_colour");
                     }
@@ -2579,7 +2598,7 @@ void LevelScene::draw_visible_layer(
                 if (depth_copies) {
                     // A depth-only copy (blend 6) writes no colour.
                     const GLboolean writes = g.blend == 6 ? GL_FALSE : GL_TRUE;
-                    glColorMask(writes, writes, writes, writes && !alpha_off);
+                    glColorMask(writes, writes, writes, writes);
                 }
                 if (effects && !opaque_fragment) {
                     // Additive: the shader writes Cs * As (mesh.frag, effect_additive).
@@ -2745,6 +2764,24 @@ void LevelScene::draw_visible_layer(
                         if (static_cast<int>(m.cutout) != set_cutout) {
                             glUniform1i(cutout, m.cutout ? 1 : 0);
                             set_cutout = static_cast<int>(m.cutout);
+                        }
+                        // The game's own alpha per texel (frame alpha), for a world that writes it.
+                        {
+                            const std::size_t image = static_cast<std::size_t>(m.image);
+                            const bool has = game_alpha && m.image >= 0 && image < m_frame_alpha.size()
+                                             && m_frame_alpha[image] != m_white;
+                            const unsigned gl_alpha =
+                                has ? state.textures.gl_texture(m_frame_alpha[image]) : 0u;
+                            if (gl_alpha != set_frame_alpha_texture) {
+                                glUniform1i(program->uniform("frame_alpha_live"), has ? 1 : 0);
+                                if (has) {
+                                    glUniform1i(program->uniform("frame_alpha_texture"), 13);
+                                    glActiveTexture(GL_TEXTURE0 + 13);
+                                    glBindTexture(GL_TEXTURE_2D, gl_alpha);
+                                    glActiveTexture(GL_TEXTURE0);
+                                }
+                                set_frame_alpha_texture = gl_alpha;
+                            }
                         }
                         if (!colour_set || m.colour != set_colour) {
                             glUniform4f(colour, m.colour[0], m.colour[1], m.colour[2], m.colour[3]);
@@ -2953,7 +2990,7 @@ void LevelScene::draw_visible_layer(
     glDisable(GL_BLEND);
     glDepthMask(GL_TRUE);
     // The colour writes the copies turned off come back on.
-    if (depth_copies || alpha_off) {
+    if (depth_copies) {
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     }
     glDepthFunc(GL_GEQUAL);

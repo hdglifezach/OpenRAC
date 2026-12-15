@@ -4356,8 +4356,8 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
             m_uniforms.tex_alpha_scale, s.texture_full_alpha || s.source != 0 ? 0.5f : 1.0f
         );
         // The frame read into a width-keyed target (Deadlocked's bloom downsample, which weighs the
-        // frame by its alpha): the world is drawn natively and leaves no game alpha in the frame, so
-        // the read takes 0x80, what the world's opaque surfaces write on the chip. Only there.
+        // frame by its alpha): the read takes the game alpha the native world wrote (0xFF on its
+        // emissive texels), at least 0x80, what the chip's opaque surfaces write. Only there.
         const auto& keyed = m_config.width_keyed_blocks;
         const bool bloom_read = s.frame_source && s.target != 0
                                 && std::find(keyed.begin(), keyed.end(), s.target & 0xFFFFFu) != keyed.end();

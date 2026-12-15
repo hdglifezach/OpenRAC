@@ -29,6 +29,13 @@ float v_fog;
 uniform sampler2D tex_T0;
 uniform vec4 material_colour;
 uniform int cutout;
+// A world that writes the game's own alpha into the frame (Deadlocked: FrameInput::world_alpha off):
+// its opaque texels write the export's per-texel alpha (LevelData::image_frame_alpha, unit 13, in
+// bytes over 255, emissive panels 0xFF), or 0 where a texture keeps none, so the frame's other alpha
+// readers see what they saw before; Deadlocked's bloom reads it (direct.frag frame_alpha_on).
+uniform sampler2D frame_alpha_texture;
+uniform int frame_alpha_live;
+uniform int frame_alpha_game;
 uniform int lighting;
 // The pass and setting switches every Vulkan pipeline fixes as constants (pipeline variants).
 // openrac_mode: glow_pass glow_split opacity_split translucent_pass effect_pass effect_additive
@@ -981,6 +988,9 @@ void main() {
             }
             rgb = min(c.rgb * light, vec3(1.0));
             alpha = v_glow != 0 || translucent_pass != 0 ? c.a : 1.0;
+            if (frame_alpha_game != 0 && v_glow == 0 && translucent_pass == 0) {
+                alpha = frame_alpha_live != 0 ? texture(frame_alpha_texture, v_uv).r : 0.0;
+            }
 #ifdef OPENRAC_FLOAT_FRAME
             // Glow and translucent texels blend at their own alpha: they keep the SDR clamp.
             if (v_glow == 0 && translucent_pass == 0) {

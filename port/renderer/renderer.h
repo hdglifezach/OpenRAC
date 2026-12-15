@@ -381,7 +381,9 @@ struct FrameInput {
     // The world's passes and the effects write their alpha into the frame. Off for a game whose
     // draws keep the frame's alpha (GS FRAME mask) for its own destination-alpha passes:
     // Deadlocked's Battledome glow (Cs * Ad + Cd over the frame) read the world's alpha as its
-    // mask and flooded the arena green.
+    // mask and flooded the arena green. Off, the effects write no alpha and the world's opaque
+    // texels write the game's own (the export's per-texel alpha, 0 where a texture keeps none),
+    // which Deadlocked's bloom reads.
     bool world_alpha = true;
     // The 2D path moves the game's HUD elements out to a wider picture's sides itself
     // (GifInterpreter::place_hud): Deadlocked's HUD in its 16:9 mode, drawn in its own packets.

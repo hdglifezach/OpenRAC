@@ -886,6 +886,8 @@ private:
     std::array<std::vector<bool>, kLayerCount> m_colour_visible;
     std::vector<Material> m_materials;
     std::vector<renderer::TextureHandle> m_textures;  // by image
+    // By image: its game alpha per texel (LevelData::image_frame_alpha), or m_white where it has none.
+    std::vector<renderer::TextureHandle> m_frame_alpha;
     // The swapped texture's image (-1 none) and the handle of each variant, by the game's number.
     int m_variant_image = -1;
     std::vector<renderer::TextureHandle> m_variants;

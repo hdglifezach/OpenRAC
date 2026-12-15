@@ -317,6 +317,10 @@ struct LevelData {
     // Parallel to images (or shorter): for one a texture pack replaced, the original's material
     // identity (materials::texture_identity), so that material rules still find it; else empty.
     std::vector<std::string> image_identities;
+    // Parallel to images (or shorter): the game's own alpha of each texel where some runs past 0x80
+    // (the export's orAC chunk: emissive panels at 0xFF), in the red channel at 0x80 = 128; empty for
+    // the rest. Deadlocked's bloom keeps only pixels whose frame alpha passes 0x80 (mesh.frag).
+    std::vector<renderer::Rgba8Image> image_frame_alpha;
     std::vector<std::string> image_paths;
     // Parallel to images: whether some texel is below full alpha (under the chip's 0x80), which
     // the GS blends however the export's alpha mode reads (material_index).

@@ -149,6 +149,82 @@ std::uint32_t png_word(const char* bytes) {
            | b[3];
 }
 
+// The game's own alpha of each texel of an exported PNG that keeps it (its orAC chunk, written when
+// some palette entry's alpha runs past 0x80): an image with that alpha in every channel, or an empty
+// one. The rows are the editor's: indexed, 8 bits, unfiltered.
+renderer::Rgba8Image raw_frame_alpha(const fs::path& path) {
+    std::ifstream file(path, std::ios::binary);
+    std::array<char, 8> signature{};
+    if (!file.read(signature.data(), signature.size())
+        || std::string_view(signature.data(), signature.size()) != "\x89PNG\r\n\x1a\n") {
+        return {};
+    }
+    std::array<char, 8> header{};
+    std::array<std::uint8_t, 256> raw_alpha{};
+    bool has_raw_alpha = false;
+    std::vector<char> compressed;
+    unsigned width = 0;
+    unsigned height = 0;
+    while (file.read(header.data(), header.size())) {
+        const std::uint32_t size = png_word(header.data());
+        const std::string_view type(header.data() + 4, 4);
+        if (type == "IHDR") {
+            std::array<char, 13> info{};
+            if (size != info.size() || !file.read(info.data(), info.size()) || info[8] != 8
+                || info[9] != 3 || info[12] != 0) {
+                return {};
+            }
+            width = png_word(info.data());
+            height = png_word(info.data() + 4);
+            if (width == 0 || height == 0 || width > 4096 || height > 4096) {
+                return {};
+            }
+        } else if (type == "orAC" && size == raw_alpha.size()) {
+            has_raw_alpha =
+                static_cast<bool>(file.read(reinterpret_cast<char*>(raw_alpha.data()), size));
+        } else if (type == "IDAT") {
+            const auto offset = compressed.size();
+            if (offset + size > (std::size_t{width} + 1) * height + 65536) {
+                return {};
+            }
+            compressed.resize(offset + size);
+            file.read(compressed.data() + offset, size);
+        } else if (type == "IEND") {
+            break;
+        } else {
+            file.seekg(size, std::ios::cur);
+        }
+        file.seekg(4, std::ios::cur);  // CRC
+    }
+    if (!has_raw_alpha || compressed.empty() || width == 0) {
+        return {};
+    }
+    const std::size_t stride = std::size_t{width} + 1;
+    std::vector<char> rows(stride * height);
+    if (stbi_zlib_decode_buffer(
+            rows.data(),
+            static_cast<int>(rows.size()),
+            compressed.data(),
+            static_cast<int>(compressed.size())
+        )
+        != static_cast<int>(rows.size())) {
+        return {};
+    }
+    renderer::Rgba8Image out(static_cast<int>(width), static_cast<int>(height));
+    for (unsigned y = 0; y < height; ++y) {
+        if (rows[y * stride] != 0) {
+            return {};  // The editor writes unfiltered rows.
+        }
+        for (unsigned x = 0; x < width; ++x) {
+            const auto index = static_cast<std::uint8_t>(rows[y * stride + 1 + x]);
+            const std::uint8_t a = raw_alpha[index];
+            const std::size_t at = (std::size_t{y} * width + x) * 4;
+            out.pixels[at] = out.pixels[at + 1] = out.pixels[at + 2] = out.pixels[at + 3] = a;
+        }
+    }
+    return out;
+}
+
 // Editor exports retain the texture's indexed raster and its palette in the PNG. The picture is
 // the pack's cached one, not a copy: a level holds hundreds of them, each many times the original.
 // `hold` keeps it in the pack's cache while the level loads (read_pack_pictures_ahead).
@@ -353,6 +429,8 @@ int image_index(const fs::path& requested, LevelData& level) {
     }
     level.image_identities.resize(level.images.size());
     level.image_identities.push_back(std::move(identity));
+    level.image_frame_alpha.resize(level.images.size());
+    level.image_frame_alpha.push_back(pixels != nullptr ? raw_frame_alpha(key) : renderer::Rgba8Image{});
     level.image_animations.resize(level.images.size());
     level.image_animations.push_back(std::move(replaced.animation));
     level.image_blocks.resize(level.images.size());
