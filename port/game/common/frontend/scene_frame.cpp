@@ -416,6 +416,8 @@ void set_camera(SceneFrame& frame) {
     // Deadlocked's world leaves the frame's alpha to its destination-alpha passes.
     input.world_alpha = !g->render.game.starts_with("rac4-");
     input.destination_alpha = input.world_alpha ? -1.0f : 0.18f;
+    input.depth_frame_alpha = !input.world_alpha;
+    input.previous_frame_buffer = !input.world_alpha;
     const float near_z = input.depth_clamp ? 0.25f : 0.05f;
     // The game's frustum: its horizontal and vertical tangents as the game set them (the frame is
     // the TV's 4:3, which they were made for), not the window's shape. A wider picture keeps the
@@ -511,6 +513,21 @@ void set_camera(SceneFrame& frame) {
                   owner.scene.select_visible_probe_regions(world_depth, input.camera);
               })
             : std::function<void(renderer::WorldDepth)>{};
+    // The 2D path's depth alpha (rac4's glow) needs the world's depth after the world is drawn: kept
+    // while the game uses it (renderer::g_depth_alpha_frame), not every frame (a second depth pass).
+    if (input.depth_frame_alpha && renderer::g_depth_alpha_frame != 0
+        && renderer::g_direct_frames - renderer::g_depth_alpha_frame
+               < renderer::kDepthAlphaKeepFrames) {
+        const auto store = std::make_shared<renderer::WorldDepth>();
+        const auto previous = input.after_world_depth;
+        input.world_depth_store = store;
+        input.after_world_depth = [store, previous](renderer::WorldDepth world_depth) {
+            *store = world_depth;
+            if (previous) {
+                previous(world_depth);
+            }
+        };
+    }
 }
 
 // ---- World recording ----

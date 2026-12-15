@@ -229,6 +229,15 @@ struct WorldDepth {
     int height = 0;        // Height in pixels.
 };
 
+// The 2D path's frames (DirectRenderer::render), and the last of them in which the game rebuilt the
+// frame's alpha from its depth (the depth alpha: Deadlocked's Battledome glow, its zoomed scope; 0
+// never): the frontend keeps the world's depth for it (FrameInput::world_depth_store) only while the
+// game uses it, as that costs a second depth pass of the world.
+inline std::uint64_t g_direct_frames = 0;
+inline std::uint64_t g_depth_alpha_frame = 0;
+// Frames after the last use that the depth is still kept for.
+inline constexpr std::uint64_t kDepthAlphaKeepFrames = 120;
+
 // Everything one frame is drawn from: the game's packets, what was captured from the tick, and the
 // player's settings.
 struct FrameInput {
@@ -381,6 +390,18 @@ struct FrameInput {
     // for a game whose frame alpha the port does not model: Deadlocked's Battledome gas (The Big
     // Sleep), a glow added by the frame's alpha, matches the retail picture at about 0.18.
     float destination_alpha = -1.0f;
+    // The game rebuilds the frame's alpha from its depth buffer before its glow passes (Deadlocked's
+    // Battledome gas): the 2D path weighs a destination-alpha glow by the world's depth under each
+    // pixel (SourceScale::DepthAlpha) instead of by the frame's alpha, falling back to
+    // destination_alpha where the depth is not at hand.
+    bool depth_frame_alpha = false;
+    // A game that double-buffers its frame and reads the shown buffer back while it draws the other
+    // (Deadlocked's zoomed rifle: a zoomed copy of the last frame lerped over this one, a radial blur
+    // that feeds back): the 2D path reads that buffer as the last finished frame, not as this one.
+    bool previous_frame_buffer = false;
+    // Filled by after_world_depth with the frame's single-sample world depth (the frontend wraps the
+    // hook when depth_frame_alpha is on); the 2D path's depth alpha reads it when it has one.
+    std::shared_ptr<WorldDepth> world_depth_store;
     // Called with the target as drawn before the HUD's renderer (the world, without the 2D over
     // it): what a copy of the frame the game reads back should hold.
     std::function<void(const RenderTarget&)> before_hud;

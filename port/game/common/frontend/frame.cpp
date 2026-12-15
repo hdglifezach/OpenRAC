@@ -386,6 +386,255 @@ TickDisplayList capture_display_list(
     return list;
 }
 
+// VU1 micro memory as every list's MPGs have left it (kept across lists: a game uploads some
+// programs once, at boot or a level's load).
+std::array<std::uint32_t, 0x4000 / 4> g_vu1_micro{};
+
+// Whether VU1 holds `programs`' code now (GameProfile::KickPrograms::code).
+bool kick_code_loaded(const host::GameProfile::KickPrograms& programs) {
+    const std::size_t at = std::size_t{programs.reset} * 2;
+    return !programs.code.empty() && at + programs.code.size() <= g_vu1_micro.size()
+           && std::equal(programs.code.begin(), programs.code.end(), g_vu1_micro.begin() + at);
+}
+
+// VU1 data memory as the list's UNPACKs leave it, and the kick programs (GameProfile::kick_programs)
+// run on it: the port runs no VU1 code, and Deadlocked draws its bloom's downsample pyramid only
+// through these (retail GS dump: FRAME 0x1BC/0x1DC/0x1FC sprites before the 0x1DF glow).
+class Vu1Kicker {
+public:
+    // VIF state the UNPACKs follow: STCYCL, STMASK, STROW, STCOL, STMOD.
+    void cycle(std::uint32_t imm) {
+        cl_ = imm & 0xFF;
+        wl_ = (imm >> 8) & 0xFF;
+    }
+    void mask(std::uint32_t m) { mask_ = m; }
+    void row(const std::uint8_t* d) { std::memcpy(row_.data(), d, 16); }
+    void col(const std::uint8_t* d) { std::memcpy(col_.data(), d, 16); }
+    void mode(std::uint32_t m) { mode_ = m & 3; }
+    // Double buffering: an UNPACK with FLG writes at TOPS, BASE then BASE + OFFSET in turn, flipped
+    // by each program the list starts.
+    void base(std::uint32_t imm) { base_ = imm & 0x3FF; }
+    void offset(std::uint32_t imm) {
+        offset_ = imm & 0x3FF;
+        dbf_ = false;
+        tops_ = base_;
+    }
+    void call() {
+        dbf_ = !dbf_;
+        tops_ = (base_ + (dbf_ ? offset_ : 0)) & 0x3FF;
+    }
+    std::uint32_t tops() const { return tops_; }
+
+    // An UNPACK of `count` elements to VU address `address` (in quadwords), `masked` by STMASK.
+    void unpack(
+        std::uint32_t command,
+        std::uint32_t address,
+        bool unsigned_data,
+        std::uint32_t count,
+        const std::uint8_t* data
+    ) {
+        const std::uint32_t vn = (command >> 2) & 3;
+        const std::uint32_t vl = command & 3;
+        const bool masked = (command & 0x10) != 0;
+        const std::uint32_t wl = wl_ == 0 ? 256 : wl_;
+        const std::uint32_t cl = cl_;
+        std::size_t bit = 0;
+        const auto element = [&](std::uint32_t bits) {
+            std::uint32_t v = 0;
+            std::memcpy(&v, data + bit / 8, bits / 8);
+            bit += bits;
+            if (bits < 32) {
+                v &= (1u << bits) - 1;
+                if (!unsigned_data && (v >> (bits - 1)) != 0) {
+                    v |= ~((1u << bits) - 1);
+                }
+            }
+            return v;
+        };
+        for (std::uint32_t i = 0; i < count; ++i) {
+            // Skipping write (CL >= WL): WL quadwords written of each CL; filling is not used here.
+            const std::uint32_t at =
+                (address + (cl >= wl ? (i / wl) * cl + i % wl : i)) & (kQuads - 1);
+            std::array<std::uint32_t, 4> v{};
+            if (vl == 3) {
+                const std::uint32_t c = element(16);
+                v = {(c & 0x1F) << 3, ((c >> 5) & 0x1F) << 3, ((c >> 10) & 0x1F) << 3,
+                     ((c >> 15) & 1) << 7};
+            } else {
+                const std::uint32_t bits = 32u >> vl;
+                for (std::uint32_t k = 0; k <= vn; ++k) {
+                    v[k] = element(bits);
+                }
+                if (vn == 0) {
+                    v = {v[0], v[0], v[0], v[0]};
+                } else if (vn == 1) {
+                    v[2] = v[0];
+                    v[3] = v[1];
+                }
+            }
+            std::uint32_t* q = &mem_[at * 4];
+            const std::uint32_t cycle = std::min(i % wl, 3u);
+            for (std::uint32_t k = 0; k < 4; ++k) {
+                std::uint32_t value = v[k];
+                if (mode_ == 1) {
+                    value += row_[k];
+                } else if (mode_ == 2) {
+                    row_[k] += value;
+                    value = row_[k];
+                }
+                switch (masked ? (mask_ >> (cycle * 8 + k * 2)) & 3 : 0) {
+                    case 0:
+                        q[k] = value;
+                        break;
+                    case 1:
+                        q[k] = row_[k];
+                        break;
+                    case 2:
+                        q[k] = col_[cycle];
+                        break;
+                    default:
+                        break;
+                }
+            }
+        }
+    }
+
+    // Runs program `entry` if it is one of `programs`, appending the GS packets it kicks to `out`
+    // (whole GIF packets, each ending at EOP). Whether it was one of them.
+    bool run(
+        const host::GameProfile::KickPrograms& programs,
+        std::uint32_t entry,
+        std::vector<std::vector<std::uint8_t>>& out
+    ) {
+        if (entry == programs.reset) {
+            vi14_ = 0;
+        } else if (entry == programs.packet) {
+            // ilw.x vi01, 0(vi14); xgkick vi14; vi14 += 1 + vi01 (the tag's NLOOP; EOP wraps away).
+            const std::uint32_t nloop = mem_[(vi14_ & (kQuads - 1)) * 4] & 0xFFFF;
+            out.push_back(kick(vi14_));
+            vi14_ = (vi14_ + 1 + nloop) & 0xFFFF;
+        } else if (entry == programs.strips) {
+            strips(out);
+        } else {
+            return false;
+        }
+        return true;
+    }
+
+private:
+    static constexpr std::uint32_t kQuads = 0x400;
+
+    float f(std::uint32_t quad, int k) const {
+        float v;
+        std::memcpy(&v, &mem_[(quad & (kQuads - 1)) * 4 + k], 4);
+        return v;
+    }
+
+    // The GIF packet XGKICK sends from quadword `quad`: tags and their data up to the one with EOP.
+    // None for one longer than VU1's memory (what the UNPACKs left there is not a packet: a menu
+    // frame's, before the game set one up).
+    std::vector<std::uint8_t> kick(std::uint32_t quad) const {
+        std::vector<std::uint8_t> p;
+        std::uint32_t total = 0;
+        for (int tags = 0; tags < 64; ++tags) {
+            const std::uint32_t* t = &mem_[(quad & (kQuads - 1)) * 4];
+            const std::uint64_t lo = t[0] | (std::uint64_t{t[1]} << 32);
+            const std::uint32_t nloop = lo & 0x7FFF;
+            const std::uint32_t flg = (lo >> 58) & 3;
+            const std::uint32_t nreg = ((lo >> 60) & 0xF) == 0 ? 16 : (lo >> 60) & 0xF;
+            const std::uint32_t quads = flg == 0   ? nloop * nreg
+                                        : flg == 1 ? (nloop * nreg + 1) / 2
+                                                   : nloop;
+            total += quads + 1;
+            if (total > kQuads) {
+                return {};
+            }
+            for (std::uint32_t q = 0; q <= quads; ++q) {
+                const auto* b = reinterpret_cast<const std::uint8_t*>(
+                    &mem_[((quad + q) & (kQuads - 1)) * 4]
+                );
+                p.insert(p.end(), b, b + 16);
+            }
+            quad += quads + 1;
+            if (((lo >> 15) & 1) != 0) {
+                break;
+            }
+        }
+        return p;
+    }
+
+    void store(std::uint32_t quad, const std::array<std::uint32_t, 4>& v) {
+        std::memcpy(&mem_[(quad & (kQuads - 1)) * 4], v.data(), 16);
+    }
+
+    static std::uint32_t bits(float v) {
+        std::uint32_t b;
+        std::memcpy(&b, &v, 4);
+        return b;
+    }
+
+    // Retail 0x7D6..0x7EA. vf01 = the tag (w: how many sprites), vf11 = the first vertex's UV
+    // (x and w integers: u and its step), vf12 its XYZ2 (x and w: x and its step), y and z raw
+    // words (vf13.y takes the tag's y, vf14.y vf11's z, vf14.z vf12's z). Each sprite is kicked
+    // from one of two 5-quadword buffers in turn; the stores read the vertices before the same
+    // instruction's add, so sprite k spans start + k * step to start + (k + 1) * step.
+    void strips(std::vector<std::vector<std::uint8_t>>& out) {
+        constexpr float kBias = 8388608.0f;  // loi 0x4B000000
+        std::uint32_t vi13 = vi14_ & 0xFFFF;
+        const std::uint32_t vi12 = (2 * vi13 + 5) & 0xFFFF;
+        std::array<std::uint32_t, 4> vf01, vf11, vf12, vf13{}, vf14{};
+        std::memcpy(vf01.data(), &mem_[(vi13 & (kQuads - 1)) * 4], 16);
+        // Its tag is a PACKED two-register (UV or NOP, XYZ2) pair with EOP, tag.w sprites (8 in the
+        // pyramid's rows). Anything else is not one of its rows: kicked as is, VU memory the port
+        // did not follow (a menu's) would send up to 65535 packets of garbage.
+        const std::uint32_t sprites = vf01[3] & 0xFFFF;
+        if ((vf01[0] & 0x7FFF) != 2 || ((vf01[0] >> 15) & 1) == 0 || ((vf01[1] >> 26) & 3) != 0
+            || (vf01[1] >> 28) != 2 || sprites == 0 || sprites > 64) {
+            vi14_ = (vi14_ + 10) & 0xFFFF;
+            return;
+        }
+        std::memcpy(vf11.data(), &mem_[((vi13 + 1) & (kQuads - 1)) * 4], 16);
+        std::memcpy(vf12.data(), &mem_[((vi13 + 2) & (kQuads - 1)) * 4], 16);
+        store(vi13 + 5, vf01);
+        const auto itof = [](std::uint32_t v) { return static_cast<float>(static_cast<std::int32_t>(v)); };
+        float u = itof(vf11[0]) + kBias, du = itof(vf11[3]);
+        float x = itof(vf12[0]) + kBias, dx = itof(vf12[3]);
+        float u1 = u + du, x1 = x + dx;
+        vf11[3] = bits(du);
+        vf12[3] = bits(dx);
+        vf13[1] = vf01[1];
+        vf14[1] = vf11[2];
+        vf14[2] = vf12[2];
+        vf14[3] = bits(0.0f);
+        std::uint32_t n = sprites;
+        do {
+            vf11[0] = bits(u);
+            vf12[0] = bits(x);
+            vf13[0] = bits(u1);
+            vf14[0] = bits(x1);
+            store(vi13 + 1, vf11);
+            store(vi13 + 2, vf12);
+            store(vi13 + 3, vf13);
+            store(vi13 + 4, vf14);
+            u += du;
+            x += dx;
+            u1 += du;
+            x1 += dx;
+            n = (n - 1) & 0xFFFF;
+            out.push_back(kick(vi13));
+            vi13 = (vi12 - vi13) & 0xFFFF;
+        } while (n != 0);
+        vi14_ = (vi14_ + 10) & 0xFFFF;
+    }
+
+    std::array<std::uint32_t, kQuads * 4> mem_{};
+    std::array<std::uint32_t, 4> row_{}, col_{};
+    std::uint32_t cl_ = 1, wl_ = 1, mask_ = 0, mode_ = 0;
+    std::uint32_t base_ = 0, offset_ = 0, tops_ = 0;
+    bool dbf_ = false;
+    std::uint32_t vi14_ = 0;
+};
+
 void direct_packets(
     const TickDisplayList& list,
     const renderer::FrameRecording* recording,
@@ -446,6 +695,11 @@ void direct_packets(
     // The strip program's clip matrix (GameProfile::strip_cut_program): VU addresses 0x3A8 to
     // 0x3AB as unpacked (bit i: 0x3A8 + i), and the copy its load entry last read into registers.
     const auto cut_program = g->render.profile->strip_cut_program();
+    const auto kick_programs = g->render.profile->kick_programs();
+    std::optional<Vu1Kicker> vu1;
+    if (kick_programs) {
+        vu1.emplace();
+    }
     std::array<float, 16> vu_clip{};
     unsigned vu_clip_set = 0;
     std::optional<std::array<float, 16>> vu_clip_loaded;
@@ -827,14 +1081,40 @@ void direct_packets(
         const std::uint32_t command = (code >> 24) & 0x7F;
         const std::uint32_t imm = code & 0xFFFF;
         const std::uint32_t num = (code >> 16) & 0xFF;
+        if (vu1 && command == 0x01) {
+            vu1->cycle(imm);
+        } else if (vu1 && command == 0x05) {
+            vu1->mode(imm);
+        } else if (vu1 && command == 0x03) {
+            vu1->base(imm);
+        } else if (vu1 && command == 0x02) {
+            vu1->offset(imm);
+        }
         if (command == 0x20) {
+            if (vu1 && at + 4 <= vif.size()) {
+                std::uint32_t m;
+                std::memcpy(&m, vif.data() + at, 4);
+                vu1->mask(m);
+            }
             at += 4;
         } else if (command == 0x30 || command == 0x31) {
+            if (vu1 && at + 16 <= vif.size()) {
+                if (command == 0x30) {
+                    vu1->row(vif.data() + at);
+                } else {
+                    vu1->col(vif.data() + at);
+                }
+            }
             at += 16;
         } else if (command == 0x4A) {
             const std::size_t size = std::size_t{num == 0 ? 256u : num} * 8;
             if (covering && at + size <= vif.size()) {
                 draw_coverage::program(imm, {vif.data() + at, size});
+            }
+            if (at + size <= vif.size()) {
+                const std::size_t to = std::size_t{imm & 0x7FF} * 8;
+                const std::size_t n = std::min(size, g_vu1_micro.size() * 4 - to);
+                std::memcpy(reinterpret_cast<std::uint8_t*>(g_vu1_micro.data()) + to, vif.data() + at, n);
             }
             at += size;
         } else if (command == 0x50 || command == 0x51) {
@@ -891,6 +1171,15 @@ void direct_packets(
             if (at + size <= vif.size()) {
                 const std::uint32_t address = imm & 0x3FF;
                 const std::uint8_t* data = vif.data() + at;
+                if (vu1) {
+                    vu1->unpack(
+                        command,
+                        ((imm >> 15) & 1) != 0 ? (address + vu1->tops()) & 0x3FF : address,
+                        ((imm >> 14) & 1) != 0,
+                        count,
+                        data
+                    );
+                }
                 if (vn == 3 && vl == 0 && count == 1 && address == 0) {
                     // A strip's GIF tag: a triangle strip (PRIM 4) of NLOOP vertices.
                     std::uint64_t tag;
@@ -938,6 +1227,43 @@ void direct_packets(
                    && decoded.before_world == SIZE_MAX) {
             // The first VU1 program the frame starts: the 2D data so far comes before the world.
             decoded.before_world = gif.size();
+        }
+        if (vu1 && command == 0x17) {
+            vu1->call();
+        }
+        if (vu1 && (command == 0x14 || command == 0x15)) {
+            vu1->call();
+            // A kick program's packets go into the 2D path where its MSCAL is, each a DIRECT of
+            // its own as the game's DIRECTs are.
+            std::vector<std::vector<std::uint8_t>> kicked;
+            static int told = -1;
+            const bool loaded = kick_code_loaded(*kick_programs);
+            if (loaded != (told == 1) && (imm & 0xFFFF) >= kick_programs->reset
+                && (imm & 0xFFFF) <= kick_programs->strips) {
+                told = loaded ? 1 : 0;
+                log::info(
+                    "frame {}: VU1 kick programs {}",
+                    g->index,
+                    loaded ? "loaded: run in the 2D path" : "not loaded: their MSCALs skipped"
+                );
+            }
+            if (loaded && vu1->run(*kick_programs, imm, kicked)) {
+                for (const auto& p : kicked) {
+                    if (p.empty()) {
+                        continue;
+                    }
+                    const std::uint32_t quads = static_cast<std::uint32_t>(p.size() / 16);
+                    const std::uint32_t head[4] = {0, 0, 0, 0x50000000u | (quads & 0xFFFF)};
+                    direct_at = gif.size();
+                    gif.insert(
+                        gif.end(),
+                        reinterpret_cast<const std::uint8_t*>(head),
+                        reinterpret_cast<const std::uint8_t*>(head) + sizeof(head)
+                    );
+                    gif.insert(gif.end(), p.begin(), p.end());
+                    track_direct(p.data(), p.size());
+                }
+            }
         }
         if ((command == 0x14 || command == 0x15) && cut_program
             && (imm & 0x3FF) == cut_program->load && vu_clip_set == 0xF) {
