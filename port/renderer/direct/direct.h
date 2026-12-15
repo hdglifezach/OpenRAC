@@ -154,6 +154,10 @@ struct DirectState {
     std::uint32_t target = 0;
     // The off-screen target it samples, 0 for none.
     std::uint32_t source = 0;
+    // Not 0: `source` read as PSMT8H, each pixel's alpha byte an index into palette remap - 1
+    // (GifInterpreter::remap_palette): Deadlocked's bloom turns its downsampled frame's alpha into
+    // a threshold weight so, through the CLUT at 0x3FE0.
+    std::uint32_t remap = 0;
     // A glyph of the 2D layer's text drawn natively: the texture is the font's distance field
     // (TexturePool::distance_field), its alpha the distance to the glyphs' edge.
     bool distance_field = false;
@@ -434,6 +438,11 @@ public:
     // Returns this frame's draws so far.
     const std::vector<DirectDraw>& draws() const { return m_draws; }
 
+    // The 256 colours (RGBA8 words, chip alpha) of a draw's DirectState::remap.
+    const std::vector<std::uint32_t>& remap_palette(std::uint32_t remap) const {
+        return m_remaps[remap - 1];
+    }
+
     // Returns what the last failed call found wrong.
     const std::string& error() const { return m_error; }
 
@@ -671,6 +680,7 @@ private:
     DirectState m_state;                   // the state of the draw being added to
     std::vector<DirectVertex> m_vertices;  // this frame's vertices
     std::vector<DirectDraw> m_draws;       // this frame's draws
+    std::vector<std::vector<std::uint32_t>> m_remaps;  // this frame's remap palettes (remap_palette)
     std::string m_error;                   // error()
     // A GIF tag and the part of its data that has come so far, finished by the next packet.
     std::vector<std::uint8_t> m_gif_pending;
@@ -800,12 +810,13 @@ private:
     std::string m_last_error;               // the last error logged, logged once
     std::array<unsigned, 16> m_samplers{};  // one per filter and clamp mix (init)
     unsigned m_bound_sampler = 0xFFFFFFFF;  // the sampler on unit 0, all ones for unknown
+    unsigned m_remap_texture = 0;  // a PSMT8H read's palette, 256 x 1 on unit 4 (DirectState::remap)
 
     // The uniform locations of one program.
     struct Uniforms {
         int textured, tcc, tfx, tex_alpha_scale, fog_enable, fog_colour, alpha_test, alpha_ref,
             alpha_keep_failing, distance_field, sharp_scale, tex_T1, pixel_offset, source_scale,
-            source_fix;
+            source_fix, clut_remap, tex_clut;
     } m_uniforms{};  // those of the program in use
 
     // The plain program's uniforms, then the masked one's.

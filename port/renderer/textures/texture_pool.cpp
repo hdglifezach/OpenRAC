@@ -992,6 +992,15 @@ void TexturePool::load_clut(const gs::Tex0& tex0) {
     }
 }
 
+std::vector<std::uint32_t> TexturePool::palette(const gs::Tex0& tex0, const gs::Texa& texa) {
+    const int entries = palette_entries(tex0.psm);
+    Clut now;
+    const Clut* clut = entries != 0 ? palette_clut(tex0, now) : nullptr;
+
+    return clut != nullptr ? clut_csm1(clut->data, clut->cpsm, clut->width, entries, texa)
+                           : std::vector<std::uint32_t>{};
+}
+
 const TexturePool::Clut* TexturePool::palette_clut(const gs::Tex0& tex0, Clut& now) {
     const int entries = palette_entries(tex0.psm);
 
