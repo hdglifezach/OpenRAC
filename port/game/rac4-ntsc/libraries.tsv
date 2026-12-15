@@ -123,6 +123,7 @@ func_0012DA60	kernel	Copy	host	retail simple syscall wrapper 0x5a; ps2tek/kernel
 func_0012DAA8	kernel	GetEntryAddress	host	retail simple syscall wrapper 0x5b; ps2tek/kernel.c
 func_004E7450	dma	rac4Vif0SendChain	host	VIF0 DMA chain submission; native DMA handoff preserves chain cache	int (int)
 func_001381B8	cdvd	sceCdMmode	host	one media argument, S-command 0x22; replace media selection instead of shared command initializer
+func_00138290	cdvd	sceCdReadClock	host	the S-command RPC 1 of libcdvd into its buffer (+4 the eight BCD bytes), the shape of rac3-ntsc func_0012BE28: translated, the RPC answered nothing, so the save slots showed a date of 00.00.00
 func_00139EC8	mc	sceMcInit	host	no-argument card initialization; sceMc_sema_regs diagnostic and RPC 0x80000400
 func_0013A8C0	mc	sceMcGetInfo	host	retail RPC command 1; port/slot and three optional type/free/format outputs; native card query
 func_0013A7A0	mc	sceMcSync	host	retail pending-command/semaphore query with command and result outputs; native card completion
