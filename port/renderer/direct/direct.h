@@ -148,6 +148,9 @@ struct DirectState {
     // Textured from a frame buffer, or from a copy of part of one (the game's blur, bands and
     // washes): the texture is the render target as drawn so far.
     bool frame_source = false;
+    // With frame_source: the frame buffer read is not the one being drawn (the shown buffer while the
+    // game draws the other): the last finished frame (FrameInput::previous_frame_buffer).
+    bool previous_frame = false;
     // A destination-alpha blend drawn after the game rebuilt the frame's alpha from its depth
     // (GifInterpreter::m_depth_copied): its Ad is a function of the world's depth (SourceScale::
     // DepthAlpha), not the alpha the port's frame holds.
@@ -164,6 +167,9 @@ struct DirectState {
     // (GifInterpreter::remap_palette): Deadlocked's bloom turns its downsampled frame's alpha into
     // a threshold weight so, through the CLUT at 0x3FE0.
     std::uint32_t remap = 0;
+    // With depth_alpha: the CLUT the game rebuilt the frame's alpha through (a remap_palette index,
+    // 0 none seen: the retail Big Sleep curve).
+    std::uint32_t depth_clut = 0;
     // A glyph of the 2D layer's text drawn natively: the texture is the font's distance field
     // (TexturePool::distance_field), its alpha the distance to the glyphs' edge.
     bool distance_field = false;
@@ -647,7 +653,9 @@ private:
     bool is_offscreen(const gs::Frame& f) const;  // a target that is not one of the frame buffers
     // Whether a texture at `tbp` is a frame buffer or a copy of one; if so, where its texel (0, 0)
     // is in the frame.
-    bool frame_source(std::uint32_t tbp, int& x, int& y) const;
+    bool frame_source(std::uint32_t tbp, int& x, int& y, std::uint32_t* buffer = nullptr) const;
+    // Keeps the CLUT of the frame's depth-to-alpha rebuild (m_depth_clut) for this frame's depth alpha.
+    void note_depth_clut();
     // The game copied its depth buffer into the draw buffer this frame (a depth effect that puts
     // depth in the frame's alpha): destination-alpha draws after it read the depth alpha.
     bool m_depth_copied = false;
@@ -690,6 +698,7 @@ private:
     std::vector<DirectVertex> m_vertices;  // this frame's vertices
     std::vector<DirectDraw> m_draws;       // this frame's draws
     std::vector<std::vector<std::uint32_t>> m_remaps;  // this frame's remap palettes (remap_palette)
+    std::uint32_t m_depth_clut = 0;  // the remap of the frame's alpha rebuild after the depth copy
     std::string m_error;                   // error()
     // A GIF tag and the part of its data that has come so far, finished by the next packet.
     std::vector<std::uint8_t> m_gif_pending;
@@ -793,6 +802,9 @@ private:
     unsigned m_vbo = 0;
     // The render target as drawn so far, copied for a draw that reads the frame (frame_source).
     unsigned m_frame_copy = 0;
+    unsigned m_previous_frame = 0;      // the last finished frame (FrameInput::previous_frame_buffer)
+    int m_previous_frame_width = 0;     // its width
+    int m_previous_frame_height = 0;    // its height
     int m_frame_copy_width = 0;   // its width
     int m_frame_copy_height = 0;  // its height
 
@@ -834,12 +846,13 @@ private:
     std::array<unsigned, 16> m_samplers{};  // one per filter and clamp mix (init)
     unsigned m_bound_sampler = 0xFFFFFFFF;  // the sampler on unit 0, all ones for unknown
     unsigned m_remap_texture = 0;  // a PSMT8H read's palette, 256 x 1 on unit 4 (DirectState::remap)
+    unsigned m_depth_clut_texture = 0;  // the depth alpha's CLUT, 256 x 1 on unit 5 (DirectState::depth_clut)
 
     // The uniform locations of one program.
     struct Uniforms {
         int textured, tcc, tfx, tex_alpha_scale, fog_enable, fog_colour, alpha_test, alpha_ref,
             alpha_keep_failing, distance_field, sharp_scale, tex_T1, pixel_offset, source_scale,
-            source_fix, clut_remap, tex_clut, tex_depth, depth_nf;
+            source_fix, clut_remap, tex_clut, tex_depth, depth_nf, depth_clut, depth_clut_live;
     } m_uniforms{};  // those of the program in use
 
     // The plain program's uniforms, then the masked one's.

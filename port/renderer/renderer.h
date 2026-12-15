@@ -386,6 +386,10 @@ struct FrameInput {
     // pixel (SourceScale::DepthAlpha) instead of by the frame's alpha, falling back to
     // destination_alpha where the depth is not at hand.
     bool depth_frame_alpha = false;
+    // A game that double-buffers its frame and reads the shown buffer back while it draws the other
+    // (Deadlocked's zoomed rifle: a zoomed copy of the last frame lerped over this one, a radial blur
+    // that feeds back): the 2D path reads that buffer as the last finished frame, not as this one.
+    bool previous_frame_buffer = false;
     // Filled by after_world_depth with the frame's single-sample world depth (the frontend wraps the
     // hook when depth_frame_alpha is on); the 2D path's depth alpha reads it when it has one.
     std::shared_ptr<WorldDepth> world_depth_store;

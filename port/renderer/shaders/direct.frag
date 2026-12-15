@@ -45,6 +45,8 @@ uniform int source_scale;     // the blend's weight of Cs, applied here (GlBlend
 uniform float source_fix;     // FIX / 128, unclamped
 uniform sampler2D tex_depth;  // source_scale 7: the world's depth (reversed window depth), unit 3
 uniform vec2 depth_nf;        // source_scale 7: the world projection's near and far planes (game units)
+uniform sampler2D depth_clut; // source_scale 7, 8: the CLUT the game rebuilt the frame's alpha through, unit 5
+uniform int depth_clut_live;  // 1: depth_clut holds it; 0: the retail Big Sleep curve below
 
 layout(location = 0) out vec4 out_colour;
 
@@ -85,7 +87,9 @@ float depth_alpha_from_world(bool glow) {
     // The glow sprites sit at Z 0xFFFF with ZTST GEQUAL: nearer pixels (z >= 0x10000) fail the depth
     // test and get no glow at all; the rest weigh Cs by the CLUT.
     // Anything else reads the rebuilt alpha itself: nearer pixels hold the Z's middle byte.
-    float ad = z < 65536.0 ? kDepthAlphaClut[int(index)] : (glow ? 0.0 : mod(index, 256.0));
+    float curve = depth_clut_live != 0 ? floor(texelFetch(depth_clut, ivec2(int(min(index, 255.0)), 0), 0).a * 255.0 + 0.5)
+                                       : kDepthAlphaClut[int(min(index, 255.0))];
+    float ad = z < 65536.0 ? curve : (glow ? 0.0 : mod(index, 256.0));
     return ad / 128.0;
 }
 
