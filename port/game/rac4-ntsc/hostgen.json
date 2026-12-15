@@ -526,6 +526,7 @@
       "func_004FE148": "int (float)",
       "func_004F5E48": "void (int)",
       "func_L00_005B59E0": "void (int, int, int, int)",
+      "func_L01_00411778": "int (int, int, int, int, int, int, int, int, int, int, unsigned long long, unsigned long long, float)",
       "func_L01_00555028": "int (int, int, int, int, int, int, int, float, float, float)",
       "func_L00_005A24A0": "int (int, int)",
       "func_0046DC80": "int (float)",
