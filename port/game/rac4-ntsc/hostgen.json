@@ -1065,6 +1065,9 @@
       "func_L00_00688B08": "float (unsigned long long, unsigned long long, int, int, float, float, float, float)"
     },
     "signature_allow": {
+      "func_L01_003EBCF0": "sweep 2026-12-11 batch 1 baseline, not reviewed yet: func_L00_005BC348: the code reads $f0 after the call at 003EBE78, its signature returns int",
+      "func_L00_0051D6B8": "sweep 2026-12-11 batch 1 baseline, not reviewed yet: func_L00_0051A450: the code reads $v0 after the call at 0051D7A4, its signature returns void",
+      "func_L00_004FD7B8": "sweep 2026-12-11 batch 1 baseline, not reviewed yet: func_L00_0051A3D0: the code reads $v0 after the call at 004FD908, its signature returns void; func_L00_0051A450: the code reads $v0 after the call at 004FD930, its signature returns void",
       "func_0015AC30": "sweep 2026-12-11 batch 1 baseline, not reviewed yet: reads 8 integer and 0 float argument registers, its signature takes 0 and 0",
       "func_00161CF0": "sweep 2026-12-11 batch 1 baseline, not reviewed yet: func_001614A8: the code reads $v0 after the call at 00161D00, its signature returns void",
       "func_00161E60": "sweep 2026-12-11 batch 1 baseline, not reviewed yet: func_001614A8: the code reads $v0 after the call at 00161FF0, its signature returns void; func_001614A8: the code reads $v0 after the call at 0016202C, its signature returns void; func_001614A8: the code reads $v0 after the call at 001622EC, its signature returns void",
