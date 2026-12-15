@@ -1,0 +1,85 @@
+file	function	stub reason	unknown names referenced
+core/00127030.c	func_00127030		func_0011F3E8, func_0011F468, func_0011F4F0, func_0011F5A0, func_0011F5A8, func_0011F5C8 +2
+core/001270C0.c	func_001270C0		func_0011F3E8, func_0011F468, func_0011F4F0, func_0011F5A0, func_0011F5A8, func_0011F5C8 +2
+core/0012E6D0.c	func_0012E6D0		func_0011A264, func_0011B868, func_0011EA40, func_0011EA60, func_0011EB10, func_0011EE20 +23
+core/00137178.c	func_00137178		func_0011EE20, func_0011EE50, func_00122810, func_00124920, func_00124970, func_0012B098
+core/00137DD0.c	func_00137DD0		func_0011EE20, func_0011EE50, func_0011EE70, func_0011FC78, func_00121B70, func_00121FE8 +16
+core/00138FEC.c	func_00138FEC		func_00117070, func_0011EA20, func_0011EB20, func_0011EE20, func_0011EE40, func_0011EE50 +38
+core/0013EEB0.c	func_0013EEB0		func_00130398, func_00132D48, func_0013A150
+core/00140650.c	func_00140650		func_00134110
+core/00140D30.c	func_00140D30		func_00124920, func_00124970_00133BB8, func_00132428, func_00132970, func_001349F8, func_00134BC8 +8
+core/00141820.c	func_00141820	stubbed: call to func_0013A4B8, which the program does not know	
+core/00141D58.c	func_00141D58		func_0011A264, func_00121760, func_00122810, func_00124920, func_00124970_00133BB8, func_0012ADC8 +34
+core/00141EC8.c	func_00141EC8		func_0011A264, func_00121760, func_00122810, func_00124920, func_00124970_00133BB8, func_0012ADC8 +34
+core/00155A98.c	func_00155A98		func_0013ACC8
+core/00159980.c	func_00159980		func_0011F698, func_0011F7C8, func_0012B098, func_0012BA20, func_0013B620, func_0013C578 +1
+overlays/l00_multiplayer_menu/L00_004F79A0.c	func_L00_004F79A0		func_L39_004BBBA0
+overlays/l00_multiplayer_menu/L00_004FADB8.c	func_L00_004FADB8	stubbed: the address of D_004FAD58, which has none	D_004FAD58
+overlays/l00_multiplayer_menu/L00_004FB8D0.c	func_L00_004FB8D0		func_L39_004CBF60
+overlays/l00_multiplayer_menu/L00_004FB940.c	func_L00_004FB940		func_L39_004C1C10, func_L39_004C2468
+overlays/l00_multiplayer_menu/L00_004FBA60.c	func_L00_004FBA60		func_0011A6E0, func_L39_004BC6C8, func_L39_004C1DC8, func_L39_004C2468, func_L39_004C2C10, func_L39_004C3D20 +2
+overlays/l00_multiplayer_menu/L00_004FBEE8.c	func_L00_004FBEE8		func_0011A6E0, func_L39_004BC6C8, func_L39_004C04D0, func_L39_004C09B0, func_L39_004C0BD8, func_L39_004C0E50 +13
+overlays/l00_multiplayer_menu/L00_004FD7B8.c	func_L00_004FD7B8		func_L39_004BBBA0, func_L39_004C19B8, func_L39_004C52B0, func_L39_004C5F70
+overlays/l00_multiplayer_menu/L00_004FE578.c	func_L00_004FE578		func_L39_004BBE28, func_L39_004BEF28, func_L39_004C2778, func_L39_004CC510, func_L39_004DD250, func_L39_004EBF88
+overlays/l00_multiplayer_menu/L00_004FE7F0.c	func_L00_004FE7F0		func_L39_004BC6C8, func_L39_004BEF28, func_L39_004C2778, func_L39_004CBF70, func_L39_004CC228, func_L39_004CC3E0 +4
+overlays/l00_multiplayer_menu/L00_004FEA10.c	func_L00_004FEA10		func_0011E788, func_L39_004BEF28, func_L39_004C2778, func_L39_004C2C10, func_L39_004CC510, func_L39_004DD250 +1
+overlays/l00_multiplayer_menu/L00_004FECA8.c	func_L00_004FECA8		func_0011A6E0, func_L39_004BEF28, func_L39_004C2778, func_L39_004C31D8, func_L39_004C4E68, func_L39_004C91C0 +3
+overlays/l00_multiplayer_menu/L00_004FEE00.c	func_L00_004FEE00		func_0011A6E0, func_L39_004BEF28, func_L39_004C2778, func_L39_004C31D8, func_L39_004C9678, func_L39_004CC510 +2
+overlays/l00_multiplayer_menu/L00_004FEEE0.c	func_L00_004FEEE0		func_0011A6E0, func_0011D380, func_L39_004BEF28, func_L39_004C2778, func_L39_004C31D8, func_L39_004C9678 +2
+overlays/l00_multiplayer_menu/L00_004FEFD8.c	func_L00_004FEFD8		func_L39_004C31D8
+overlays/l00_multiplayer_menu/L00_004FF298.c	func_L00_004FF298		func_L39_004C3498
+overlays/l00_multiplayer_menu/L00_004FF5E0.c	func_L00_004FF5E0		func_0011D534, func_L39_004BC6C8, func_L39_004BECF0, func_L39_004BEED8, func_L39_004BEF28, func_L39_004C36A8 +6
+overlays/l00_multiplayer_menu/L00_004FF7F8.c	func_L00_004FF7F8		func_L39_004BBBA0, func_L39_004BBE28, func_L39_004BC6C8, func_L39_004BECF0, func_L39_004BEF28, func_L39_004C3498 +13
+overlays/l00_multiplayer_menu/L00_005004A8.c	func_L00_005004A8	stubbed: the address of D_004F7C28, which has none	D_004F7C28, func_L39_004C46A8
+overlays/l00_multiplayer_menu/L00_00500C68.c	func_L00_00500C68		func_L39_004BC6C8, func_L39_004C4E68
+overlays/l00_multiplayer_menu/L00_00500EB8.c	func_L00_00500EB8		func_004F81D8
+overlays/l00_multiplayer_menu/L00_00501060.c	func_L00_00501060		func_L39_004C52B0
+overlays/l00_multiplayer_menu/L00_005021A8.c	func_L00_005021A8		func_0011A6E0, func_L39_004BB460, func_L39_004BC6C8, func_L39_004C21E0, func_L39_004C23A0, func_L39_004C3CC0 +25
+overlays/l00_multiplayer_menu/L00_00502C08.c	func_L00_00502C08		func_L39_004C6E08
+overlays/l00_multiplayer_menu/L00_00502EF8.c	func_L00_00502EF8		func_L39_004C70F8
+overlays/l00_multiplayer_menu/L00_00503AD0.c	func_L00_00503AD0	stubbed: the address of D_004F7C28, which has none	D_004F7C28, func_L39_004C7CD0
+overlays/l00_multiplayer_menu/L00_00505F80.c	func_L00_00505F80		func_0011D380, func_L39_004BC6C8, func_L39_004CA000, func_L39_004CBA18
+overlays/l00_multiplayer_menu/L00_005063D0.c	func_L00_005063D0	stubbed: the address of D_005060C0, which has none	D_005060C0
+overlays/l00_multiplayer_menu/L00_00507938.c	func_L00_00507938		func_0011D534, func_L39_004BBBA0, func_L39_004BECC0, func_L39_004BECF0, func_L39_004BEF28, func_L39_004C3498 +5
+overlays/l00_multiplayer_menu/L00_00508028.c	func_L00_00508028		func_L39_004CC228
+overlays/l00_multiplayer_menu/L00_00508338.c	func_L00_00508338		func_L39_004CC538
+overlays/l00_multiplayer_menu/L00_00508610.c	func_L00_00508610		func_0011D380, func_00120884, func_L39_004BC6C8, func_L39_004BEF28, func_L39_004D9CA0, func_L39_004DB110 +4
+overlays/l00_multiplayer_menu/L00_00516FC0.c	func_L00_00516FC0		func_L39_004DB1C0
+overlays/l00_multiplayer_menu/L00_0051C468.c	func_L00_0051C468		func_0011D380, func_L39_004BEED8, func_L39_004BEF28, func_L39_004DF820, func_L39_004E05B0
+overlays/l00_multiplayer_menu/L00_0051C7A0.c	func_L00_0051C7A0		func_0011D380, func_1205B0, func_L39_004BCA88, func_L39_004BD280, func_L39_004BEED8, func_L39_004BEF28 +2
+overlays/l00_multiplayer_menu/L00_00529688.c	func_L00_00529688		func_L39_004BC6C8, func_L39_004BEED8, func_L39_004BEF28, func_L39_004EA5A8, func_L39_004FA4E8
+overlays/l00_multiplayer_menu/L00_00535300.c	func_L00_00535300		func_L39_004F9FF8, func_L39_004FA1A0
+overlays/l00_multiplayer_menu/L00_005355D0.c	func_L00_005355D0		func_L39_004BC6C8, func_L39_004BEED8, func_L39_004BEF28
+overlays/l00_multiplayer_menu/L00_0053B3B0.c	func_L00_0053B3B0		func_L39_004BEF28
+overlays/l00_multiplayer_menu/L00_0053CCD8.c	func_L00_0053CCD8		func_L39_004BEED8, func_L39_004BEF28
+overlays/l00_multiplayer_menu/L00_00708EB8.c	func_L00_00708EB8	stubbed: global D_gp_a has no known address	
+overlays/l00_multiplayer_menu/L00_0070A530.c	func_L00_0070A530	stubbed: global D_gp_a has no known address	
+overlays/l00_multiplayer_menu/L00_00728050.c	func_L00_00728050	stubbed: global D_gp_a has no known address	
+overlays/l00_multiplayer_menu/L00_00734DB8.c	func_L00_00734DB8	stubbed: global D_gp_a has no known address	
+overlays/l00_multiplayer_menu/L00_007524B0.c	func_L00_007524B0	stubbed: global D_gp_a has no known address	
+overlays/l00_multiplayer_menu/L00_00752858.c	func_L00_00752858	stubbed: global D_gp_a has no known address	
+overlays/l00_multiplayer_menu/L00_00752CA8.c	func_L00_00752CA8	stubbed: global D_gp_i has no known address	
+overlays/l00_multiplayer_menu/L00_00752E40.c	func_L00_00752E40	stubbed: global D_gp_a has no known address	
+overlays/l00_multiplayer_menu/L00_007540A0.c	func_L00_007540A0	stubbed: global D_gp_byte has no known address	
+overlays/l00_multiplayer_menu/L00_00755970.c	func_L00_00755970	stubbed: global D_gp_state has no known address	
+overlays/l00_multiplayer_menu/L00_00755A50.c	func_L00_00755A50	stubbed: global D_gp_a has no known address	
+overlays/l00_multiplayer_menu/L00_00755AD8.c	func_L00_00755AD8	stubbed: global D_gp_a has no known address	
+overlays/l00_multiplayer_menu/L00_0077D528.c	func_L00_0077D528	stubbed: global D_gp_f has no known address	
+overlays/l00_multiplayer_menu/L00_0077E050.c	func_L00_0077E050	stubbed: global D_gp_a has no known address	
+overlays/shared/L00_005CB880.c	func_L00_005CB880	stubbed: global D_gp_v has no known address	
+overlays/shared/L00_005E0ED0.c	func_L00_005E0ED0	stubbed: global D_gp_idx has no known address	
+overlays/shared/L00_0060F3F0.c	func_L00_0060F3F0		func_0013D3E0, func_003824E0, func_00382538, func_L01_00448CC0, func_L01_004618E0
+overlays/shared/L00_00693238.c	func_L00_00693238	stubbed: global D_gp_f has no known address	
+overlays/shared/L01_003EBCF0.c	func_L01_003EBCF0	stubbed: global D_gp has no known address	
+overlays/shared/L01_0041BF08.c	func_L01_0041BF08		func_0038CB00, func_003C2880
+overlays/shared/L01_0047F050.c	func_L01_0047F050		func_L01_00491680
+overlays/shared/L01_0048C5B0.c	func_L01_0048C5B0		func_L01_0048E050
+overlays/shared/L01_004907C8.c	func_L01_004907C8	stubbed: global D_gp_obj has no known address	
+overlays/shared/L05_004DC920.c	func_L05_004DC920		func_L00_00566FF8
+overlays/shared/L05_004DF188.c	func_L05_004DF188		func_004209C0
+overlays/shared/L06_004013F0.c	func_L06_004013F0	stubbed: global D_gp_objs has no known address	
+overlays/shared/L10_004D5430.c	func_L10_004D5430		func_004D4CF0
+overlays/shared/L11_003FEBC8.c	func_L11_003FEBC8	stubbed: global D_gp_frame has no known address	
+overlays/shared/L15_004D6CF0.c	func_L15_004D6CF0	stubbed: global D_gp_time has no known address	
+overlays/shared/L15_004EC280.c	func_L15_004EC280	stubbed: global D_gp_obj has no known address	
+overlays/shared/L41_00445648.c	func_L41_00445648	stubbed: global D_gp_obj has no known address	
