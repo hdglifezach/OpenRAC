@@ -695,7 +695,14 @@ void direct_packets(
     // The strip program's clip matrix (GameProfile::strip_cut_program): VU addresses 0x3A8 to
     // 0x3AB as unpacked (bit i: 0x3A8 + i), and the copy its load entry last read into registers.
     const auto cut_program = g->render.profile->strip_cut_program();
-    const auto kick_programs = g->render.profile->kick_programs();
+    // The kicked bloom pyramid is opt-in until the bloom chain reads it right (thresholded, in its
+    // targets): added as it is now, it lays a grainy copy of the picture and pale squares over
+    // every level (Sarathos/Shaar fly-ins, Catacrom hoverbike).
+    static const bool& kick_on = stats::probe(
+        "OPENRAC_VU1_KICK", "the game's VU1 kick programs (the bloom's downsample pyramid) run"
+    );
+    const auto kick_programs = kick_on ? g->render.profile->kick_programs()
+                                       : std::optional<host::GameProfile::KickPrograms>{};
     std::optional<Vu1Kicker> vu1;
     if (kick_programs) {
         vu1.emplace();
