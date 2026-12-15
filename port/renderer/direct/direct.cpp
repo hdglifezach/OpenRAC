@@ -2822,8 +2822,10 @@ void GifInterpreter::ensure_draw() {
         std::uint32_t source_buffer = 0;
         s.frame_source = s.source == 0 && s.textured && is_colour_format(c.tex0.psm)
                          && frame_source(c.tex0.tbp0, frame_x, frame_y, &source_buffer);
+        // The other buffer than the one the game draws its frame in (not the FRAME of this draw: an
+        // off-screen pass downsampling the frame reads the frame being drawn).
         s.previous_frame = s.frame_source && source_buffer != 0
-                           && source_buffer != c.frame.fbp * 32;
+                           && source_buffer != g_draw_buffer_block;
 
         // After the depth copy, the frame read as PSMT8H into its own alpha only: the game turning
         // the depth into alpha through a CLUT. Its CLUT is the depth alpha's curve this frame.
