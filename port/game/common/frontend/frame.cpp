@@ -2127,7 +2127,7 @@ std::optional<scene::GameScenery> scenery_matrices(
     const std::uint32_t tie_cap = captured.tie_cap;
     const float shrub_cap = captured.shrub_cap;
     std::optional<scene::Pvs::Mask> mask;
-    if (occlusion_address() != 0) {
+    if (occlusion_address() != 0 || g->render.profile->occlusion_mask() != 0) {
         if (const gaddr m = occlusion_in_ram(); m + sizeof(scene::Pvs::Mask) <= ram.size()) {
             mask.emplace();
             std::memcpy(mask->data(), ram.data() + m, mask->size());
@@ -3680,9 +3680,11 @@ void light_scene(std::span<const std::uint8_t> ram, const host::GameState& state
             }
         }
     }
-    // The game's occlusion mask, which picks retail's fallback outside the baked grid.
+    // The game's occlusion mask, which picks retail's fallback outside the baked grid: the
+    // executable's, or the profile's own (Deadlocked keeps it in each level program and has no
+    // baked grid, so without it nothing was culled by visibility).
     std::optional<scene::Pvs::Mask> occlusion;
-    if (occlusion_address() != 0) {
+    if (occlusion_address() != 0 || g->render.profile->occlusion_mask() != 0) {
         const gaddr mask = occlusion_in_ram();
         if (mask + sizeof(scene::Pvs::Mask) <= ram.size()) {
             occlusion.emplace();
