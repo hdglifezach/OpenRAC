@@ -1593,9 +1593,16 @@ void GifInterpreter::place_hud(float shift) {
         m_draws[tris[i].draw].state.hud_shift = by;
     }
 
-    // The HUD's models (a moby marker's mobys, placed by their centre) go with their side too.
+    // The HUD's models (a moby marker's mobys, placed by their centre) go with their side too. A
+    // model inside a panel's scissor (Extras > SKINS, Pause > EQUIPMENT) is in a menu page, whose
+    // panel stays in the middle of the picture: it is not a HUD element and does not move.
     for (DirectDraw& d : m_draws) {
-        if (d.mobys != 0 && d.state.target == 0 && std::abs(d.centre_x) > 1.0f / 3.0f) {
+        const auto& sc = d.state.scissor;
+        const bool in_panel = sc.x0 > 0 || sc.y0 > 0
+                              || (sc.x1 > 0 && static_cast<int>(sc.x1) + 1 < d.screen_buf_w)
+                              || (sc.y1 > 0 && static_cast<int>(sc.y1) + 1 < d.screen_buf_h);
+        if (d.mobys != 0 && d.state.target == 0 && !in_panel
+            && std::abs(d.centre_x) > 1.0f / 3.0f) {
             d.centre_x += d.centre_x > 0.0f ? shift : -shift;
         }
     }
