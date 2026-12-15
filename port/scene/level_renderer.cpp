@@ -2127,6 +2127,13 @@ void LevelScene::draw_visible_layer(
         glEnable(GL_CLIP_DISTANCE0);
         glEnable(GL_CLIP_DISTANCE1);
     }
+    // The ties drop the triangles TieProc's clipping program could not project (mesh.vert
+    // tie_vertex_off_band); a driver without clip planes draws them whole.
+    const bool tie_band = layer == Layer::Ties
+                          && (!gl::is_es() || gl::has_extension("GL_EXT_clip_cull_distance"));
+    if (tie_band) {
+        glEnable(GL_CLIP_DISTANCE2);
+    }
     // Precise depth (renderer/gl/precise_depth.h): the world's draws send clip-space z to the window as
     // it is, with the camera's projection in that form, so the same depth lands there with 32-bit
     // float precision; everything else keeps GL's form.
@@ -2147,6 +2154,7 @@ void LevelScene::draw_visible_layer(
         glUniformMatrix4fv(shader.uniform("view_projection"), 1, GL_FALSE, drawn_clip.data());
         glUniform1i(shader.uniform("clip_zero_to_one"), precise ? 1 : 0);
         glUniform1f(shader.uniform("picture_scale"), state.target.picture_scale_x);
+        glUniform1i(shader.uniform("tie_guard"), tie_band ? 1 : 0);
         if (state.depth_prepass) {
             glUniformMatrix4fv(shader.uniform("view"), 1, GL_FALSE, input.camera.view.data());
             glUniform1i(shader.uniform("skinning"), palettes ? 1 : 0);
@@ -2963,6 +2971,9 @@ void LevelScene::draw_visible_layer(
     if (cut) {
         glDisable(GL_CLIP_DISTANCE0);
         glDisable(GL_CLIP_DISTANCE1);
+    }
+    if (tie_band) {
+        glDisable(GL_CLIP_DISTANCE2);
     }
     if (precise) {
         glClipControl(GL_LOWER_LEFT, GL_NEGATIVE_ONE_TO_ONE);

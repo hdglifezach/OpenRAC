@@ -125,6 +125,20 @@ mat4 joint_matrix(int index) {
 }
 #endif
 
+// The ties' layer (LevelScene's colour and depth passes): gl_ClipDistance[2] drops the triangles
+// of a vertex TieProc's clipping program cannot project (tie_vertex_off_band).
+uniform int tie_guard;
+
+bool tie_vertex_off_band(vec4 clip) {
+    // The view context's near plane: 32 integer units, game units x 1024.
+    if (clip.w * 1024.0 <= 32.0) {
+        return true;
+    }
+    // GS pixels from the picture's centre (2048, 2048); the picture is picture_scale of the target.
+    vec2 pixels = vec2(clip.x / (clip.w * picture_scale) * 320.0, clip.y / clip.w * 224.0);
+    return any(greaterThan(abs(pixels), vec2(2048.0)));
+}
+
 void main() {
     vec4 p = vec4(position, 1.0);
     // A live moby's `lights` is -1 - (its shine distance + 512 x a mod's material), the distance a
@@ -197,6 +211,11 @@ void main() {
     bool in_picture = moby_light.w > 1.5 && picture_scale < 1.0;
     gl_ClipDistance[0] = in_picture ? picture_scale * gl_Position.w - gl_Position.x : 1.0;
     gl_ClipDistance[1] = in_picture ? picture_scale * gl_Position.w + gl_Position.x : 1.0;
+    // A tie vertex VU1's clipping program 224979 cannot put on the GS (before the near plane, or
+    // outside the 4096-pixel guard band around the game's 640 x 448 picture): the program drops
+    // every triangle that uses it, so a tie the camera is up against shows only its far faces.
+    // -1e9 puts the clip plane's crossing next to the triangle's other vertices.
+    gl_ClipDistance[2] = tie_guard != 0 && tie_vertex_off_band(gl_Position) ? -1.0e9 : 1.0;
     // Camera depth in the game's raw units (game units x 1024); the view looks down -Z.
     float depth = -(view * world).z * 1024.0;
     float fog = trunc(clamp(depth * fog_params.x + fog_params.y, fog_params.z, fog_params.w)) / 255.0;
