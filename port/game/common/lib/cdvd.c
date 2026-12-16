@@ -263,6 +263,54 @@ int openrac_lib_sceCdMmode(int media) {
     return 1;
 }
 
+/* The game's loader asks again for a read that failed, with the same arguments, for as long as it
+ * fails. A caller whose arguments were garbage (a sector and a count that were two floats' bits:
+ * the 2026-12-12 play-test, 3.4 million tries and two log lines each in ten minutes) never stops.
+ * So the first failure is read and told as it is; the same read asked again is refused without
+ * reading it (a sector past the end of the disc is past it the next time too) except every 256th,
+ * in case the failure passes; and when it has failed for FAILED_SECONDS and FAILED_REPEATS asks the
+ * program ends with a crash report, whose backtrace is the loop, instead of hanging. */
+#define FAILED_REPEATS 1000
+#define FAILED_SECONDS 5
+static unsigned failed_sector, failed_count; /* the read that failed last */
+static unsigned failed_repeats;              /* times in a row it was asked, 0: none failed */
+static time_t failed_since;                  /* when it first failed */
+
+/* Notes that sceCdRead(sector, count) failed: a new read starts the count, the same one goes on. */
+static void note_failure(unsigned sector, unsigned count) {
+    if (failed_repeats != 0 && sector == failed_sector && count == failed_count) {
+        return;
+    }
+    failed_sector = sector;
+    failed_count = count;
+    failed_repeats = 1;
+    failed_since = time(NULL);
+}
+
+/* Whether this read is the one that failed, asked again: refused without reading it. Ends the
+ * program when it has been asked for FAILED_SECONDS and FAILED_REPEATS times. */
+static int failed_again(unsigned sector, unsigned count) {
+    if (failed_repeats == 0 || sector != failed_sector || count != failed_count) {
+        return 0;
+    }
+    failed_repeats++;
+    if (failed_repeats >= FAILED_REPEATS && time(NULL) - failed_since >= FAILED_SECONDS) {
+        char message[200];
+        snprintf(
+            message,
+            sizeof message,
+            "the game asked %u times in %d seconds for the disc read of %u sectors at sector %u, "
+            "which fails: it is stuck in a retry loop",
+            failed_repeats,
+            (int)(time(NULL) - failed_since),
+            count,
+            sector
+        );
+        openrac_game_crash(message);
+    }
+    return failed_repeats % 256 != 0;
+}
+
 /* Told of every read when set (program/interface_runs.cpp, during an interface run). */
 void (*openrac_cdvd_read_hook)(unsigned int sector, unsigned int count) = NULL;
 
@@ -282,14 +330,20 @@ int openrac_lib_sceCdRead(unsigned int sector, unsigned int count, gaddr buffer,
         last_error = 0x01; /* any non-zero error: the game retries */
         return 0;
     }
+    if (failed_again(sector, count)) {
+        last_error = 0x32;
+        return 0;
+    }
     refresh_virtuals();
     if (virtual_count == 0) {
         if (!openrac_disc_read((uint64_t)sector * SECTOR, G(buffer), (uint64_t)count * SECTOR)) {
             fprintf(stderr, "[error] disc read of %u sectors at %u failed\n", count, sector);
+            note_failure(sector, count);
             last_error = 0x32;
             return 0;
         }
         apply_patches(sector, count, (unsigned char*)G(buffer));
+        failed_repeats = 0;
         last_error = 0;
         return 1;
     }
@@ -299,6 +353,7 @@ int openrac_lib_sceCdRead(unsigned int sector, unsigned int count, gaddr buffer,
         unsigned char* dst = (unsigned char*)G(buffer) + (size_t)i * SECTOR;
         int mapped = virtual_sector(sector + i, dst);
         if (mapped < 0) {
+            note_failure(sector, count);
             last_error = 0x32;
             return 0;
         }
@@ -307,11 +362,13 @@ int openrac_lib_sceCdRead(unsigned int sector, unsigned int count, gaddr buffer,
         }
         if (!openrac_disc_read((uint64_t)(sector + i) * SECTOR, dst, SECTOR)) {
             fprintf(stderr, "[error] disc read of sector %u failed\n", sector + i);
+            note_failure(sector, count);
             last_error = 0x32;
             return 0;
         }
     }
     apply_patches(sector, count, (unsigned char*)G(buffer));
+    failed_repeats = 0;
     last_error = 0;
     return 1;
 }
