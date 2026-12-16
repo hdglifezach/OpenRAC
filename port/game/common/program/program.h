@@ -99,6 +99,10 @@ void finish();
 // OPENRAC_TELEPORT, OPENRAC_SKIP_SCENES and OPENRAC_STUCK.
 void run_tools();
 
+// The debug overlay's pause holds the game (true) or lets it go (false): OPENRAC_STUCK does not
+// count the time held as a stall (tools.cpp).
+void stuck_held(bool held);
+
 // OPENRAC_STATE_DUMP's file: the game's state now, as JSON (tools.cpp).
 void write_state_dump();
 
