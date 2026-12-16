@@ -97,6 +97,13 @@ void test_the_values_are_read_once_at_the_first_read() {
     put_variable("OPENRAC_PCSX2_TEXTURE_PACK", pack.c_str());
 #endif
     put_variable("OPENRAC_DUMP_TEXTURES", nullptr);
+    // The play-test profile: what is not set gets the profile's value, what is set keeps its own.
+    put_variable("OPENRAC_PLAYTEST", "1");
+    put_variable("OPENRAC_LOG", nullptr);
+    put_variable("OPENRAC_HITCH", nullptr);
+    put_variable("OPENRAC_LOG_REPEAT", nullptr);
+    put_variable("OPENRAC_MARK_KEY", nullptr);
+    put_variable("OPENRAC_FPS", "0");
     CHECK(env::flag(Var::Strict));
     CHECK(env::integer(Var::DumpTexture, -1) == 0x1A);
     CHECK(env::number(Var::ScriptBudgetMs, kNumberFallback) == 2.5);
@@ -107,6 +114,12 @@ void test_the_values_are_read_once_at_the_first_read() {
     CHECK(env::integer(Var::ShotFrom, kIntegerFallback) == kIntegerFallback);
     CHECK(env::path(Var::Pcsx2TexturePack) == pack);
     CHECK(!env::path(Var::DumpTextures));
+    CHECK(env::flag(Var::Playtest));
+    CHECK(env::value(Var::Log) == "verbose");
+    CHECK(env::flag(Var::Hitch));
+    CHECK(env::integer(Var::LogRepeat, -1) == 20);
+    CHECK(env::value(Var::MarkKey) == "F8");
+    CHECK(env::value(Var::Fps) == "0");
 
     // Changed after the first read: the program goes on with what it found.
     put_variable("OPENRAC_TRACE_MISSING", "1");
