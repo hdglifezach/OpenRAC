@@ -255,6 +255,63 @@ void capped_says_it_so_many_times() {
     CHECK(!never());
 }
 
+std::size_t count_of(const std::string& text, const std::string& what) {
+    std::size_t n = 0;
+    for (std::size_t at = text.find(what); at != std::string::npos;
+         at = text.find(what, at + what.size())) {
+        ++n;
+    }
+    return n;
+}
+
+void repeats_are_told_in_one_line(const fs::path& dir) {
+    // OPENRAC_LOG_REPEAT: the first three lines of a text come as they are, the rest are counted.
+    const fs::path file = dir / "repeat.log";
+    CHECK(log::open_session_file(file));
+    log::set_repeat_limit(3);
+    for (int i = 0; i < 10; ++i) {
+        log::info("the same line");
+    }
+    // An error that differs only by its digits is the same text.
+    for (int i = 1; i <= 6; ++i) {
+        log::error("disc read of {} sectors failed", i * 1000);
+    }
+    // Information that differs, even by a digit, is not.
+    for (int i = 0; i < 10; ++i) {
+        log::info("a different line {}", i);
+    }
+    log::flush_repeats();
+    log::set_repeat_limit(0);
+    log::info("the same line");
+    log::set_file(nullptr);
+    const std::string text = read(file);
+    CHECK(count_of(text, "[info] the same line\n") == 4);  // three, and one with the limit off
+    CHECK(text.find("[info] (repeated 7 more times: the same line)\n") != std::string::npos);
+    CHECK(count_of(text, "[error] disc read of ") == 3);
+    CHECK(
+        text.find("[error] (repeated 3 more times: disc read of 1000 sectors failed)\n")
+        != std::string::npos
+    );
+    CHECK(count_of(text, "[info] a different line ") == 10);
+    CHECK(text.find("(repeated", text.find("(repeated") + 1) != std::string::npos);
+}
+
+void lines_can_start_with_their_time(const fs::path& dir) {
+    const fs::path file = dir / "stamp.log";
+    CHECK(log::open_session_file(file));
+    log::set_timestamps(true);
+    log::info("stamped");
+    log::set_timestamps(false);
+    log::info("plain");
+    log::set_file(nullptr);
+    const std::string text = read(file);
+    const std::size_t at = text.find(" [info] stamped\n");
+    CHECK(at != std::string::npos);
+    // "+12.345s ": a plus, the seconds, three digits of milliseconds, an s.
+    CHECK(at >= 6 && text[0] == '+' && text[at - 1] == 's' && text[at - 5] == '.');
+    CHECK(text.find("\n[info] plain\n") != std::string::npos);
+}
+
 }  // namespace
 
 int main() {
@@ -267,6 +324,8 @@ int main() {
     home_reads_tilde();
     times_and_names();
     report_has_every_section(dir);
+    repeats_are_told_in_one_line(dir);
+    lines_can_start_with_their_time(dir);
     fs::remove_all(dir);
     return test::result();
 }
