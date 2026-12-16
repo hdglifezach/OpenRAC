@@ -16,6 +16,13 @@
 //   p 45 12.50 80.25 31.00               at 45 frames after control the hero was at x y z
 //   w 600                                OPENRAC_WALK waits 600 frames at the point before, the
 //                                        stick left alone (written by hand: a fight, a scene)
+//   m c 30 12 -3 1                       the mouse a mod read in that frame (c: after control, f:
+//                                        a window frame before it): its motion dx dy in pixels and
+//                                        whether the window held it (1) or not; a frame with no
+//                                        motion and no change has no line. A keyboard and mouse
+//                                        that turns the camera itself (Deadlocked's) does it
+//                                        outside the pad, so a replay gives the mods this mouse
+//                                        instead of the live one
 
 #include <algorithm>
 #include <cmath>
@@ -57,6 +64,14 @@ struct Held {
     PadState pad;
 };
 
+// A frame's mouse motion, as the mods read it.
+struct Motion {
+    bool from_control = false;
+    std::int64_t frame = 0;
+    float dx = 0.0f, dy = 0.0f;
+    int captured = 1;
+};
+
 // A point of a walk.
 struct Point {
     float x, y, z;
@@ -74,7 +89,12 @@ constexpr int kGiveUpAfter = 300;
 constexpr std::uint16_t kCross = 0x4000;
 
 // Reads OPENRAC_REPLAY's or OPENRAC_WALK's file.
-void read_play(const std::string& path, std::vector<Held>* pad, std::vector<Point>* points) {
+void read_play(
+    const std::string& path,
+    std::vector<Held>* pad,
+    std::vector<Point>* points,
+    std::vector<Motion>* motion = nullptr
+) {
     std::ifstream in(path);
 
     if (!in) {
@@ -110,7 +130,18 @@ void read_play(const std::string& path, std::vector<Held>* pad, std::vector<Poin
             points->push_back(p);
         } else if (kind == "w" && points != nullptr && !points->empty()) {
             row >> points->back().wait;
+        } else if (kind == "m" && motion != nullptr) {
+            Motion m;
+            std::string from;
+            row >> from >> m.frame >> m.dx >> m.dy >> m.captured;
+            m.from_control = from == "c";
+            motion->push_back(m);
         }
+    }
+
+    if (motion != nullptr) {
+        log::info("{}: {} frames of mouse motion", path, motion->size());
+        return;
     }
 
     log::info(
@@ -123,18 +154,13 @@ void write_line(std::FILE* file, const std::string& line) {
     std::fwrite(line.data(), 1, line.size(), file);
 }
 
-void record(const PadState& now) {
+// OPENRAC_RECORD's file, opened by the first line written; null without it.
+std::FILE* record_file() {
     static const std::optional<std::string> path = env_string(env::Var::Record);
     static std::FILE* file = nullptr;
-    static PadState last;
-    static std::uint64_t written_frame = ~std::uint64_t{0};
     static bool first = true;
 
-    if (!path) {
-        return;
-    }
-
-    if (first) {
+    if (path && first) {
         first = false;
         file = std::fopen(path->c_str(), "w");
 
@@ -142,6 +168,14 @@ void record(const PadState& now) {
             log::warn("OPENRAC_RECORD: cannot write {}", *path);
         }
     }
+
+    return file;
+}
+
+void record(const PadState& now) {
+    static PadState last;
+    static std::uint64_t written_frame = ~std::uint64_t{0};
+    std::FILE* file = record_file();
 
     if (file == nullptr || written_frame == g->index) {
         return;
@@ -356,6 +390,75 @@ void scripted_pad(std::uint16_t& buttons, std::uint8_t analog[4]) {
     record(now);
     buttons = now.buttons;
     std::memcpy(analog, now.analog, sizeof now.analog);
+}
+
+void mouse_motion(float* dx, float* dy, std::uint8_t* captured) {
+    static const std::optional<std::string> replaying = env_string(env::Var::Replay);
+    // Read again in the same frame (a mod and a mod's script), the frame's mouse again.
+    static std::uint64_t frame = ~std::uint64_t{0};
+    static float now_dx = 0.0f, now_dy = 0.0f;
+    static std::uint8_t now_captured = 0;
+
+    if (g->index == frame) {
+        if (replaying) {
+            *dx = now_dx;
+            *dy = now_dy;
+            *captured = now_captured;
+        }
+        return;
+    }
+    frame = g->index;
+    const std::int64_t since = since_control();
+
+    if (replaying) {
+        static std::vector<Motion> motion;
+        static std::size_t next = 0;
+        static bool read = false;
+
+        if (!read) {
+            read = true;
+            read_play(*replaying, nullptr, nullptr, &motion);
+        }
+
+        // This frame's motion (none when the file has none for it) and the hold the file last
+        // gave; the live mouse is left out.
+        now_dx = now_dy = 0.0f;
+        while (next < motion.size()) {
+            const Motion& m = motion[next];
+            const std::int64_t at = m.from_control ? since : static_cast<std::int64_t>(g->index);
+            if (at < m.frame || (m.from_control && since < 0)) {
+                break;
+            }
+            if (at == m.frame) {
+                now_dx += m.dx;
+                now_dy += m.dy;
+            }
+            now_captured = static_cast<std::uint8_t>(m.captured != 0);
+            ++next;
+        }
+        *dx = now_dx;
+        *dy = now_dy;
+        *captured = now_captured;
+    }
+
+    // Recorded as the mods get it (a replay recorded again writes the same lines).
+    static std::uint8_t last_captured = 0;
+    std::FILE* file = record_file();
+
+    if (file != nullptr && (*dx != 0.0f || *dy != 0.0f || *captured != last_captured)) {
+        last_captured = *captured;
+        write_line(
+            file,
+            std::format(
+                "m {} {} {} {} {}\n",
+                since >= 0 ? 'c' : 'f',
+                since >= 0 ? since : static_cast<std::int64_t>(g->index),
+                *dx,
+                *dy,
+                static_cast<unsigned>(*captured != 0)
+            )
+        );
+    }
 }
 
 void scripted_pad_after_mods(int port, std::uint8_t* report, int size) {

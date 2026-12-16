@@ -414,6 +414,7 @@ const openrac_input* mod_input() {
             in.wheel_y = km->wheel_y;
             in.focused = km->focused ? 1 : 0;
             in.captured = km->captured ? 1 : 0;
+            frontend::mouse_motion(&in.mouse_dx, &in.mouse_dy, &in.captured);  // _RECORD, _REPLAY
             in.overlay = view.overlay ? 1 : 0;
             in.pointer_x = view.pointer_x;
             in.pointer_y = view.pointer_y;

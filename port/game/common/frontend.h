@@ -357,6 +357,13 @@ void trace_after_mods(int port, const std::uint8_t* report, int size);
 // match, only when the scripted pad differs from it. Called before trace_after_mods.
 void scripted_pad_after_mods(int port, std::uint8_t* report, int size);
 
+// OPENRAC_RECORD and OPENRAC_REPLAY on the mouse the mods read this frame (record.cpp): its motion
+// and whether the window holds it (openrac_input's captured), recorded as they are, or with a
+// replay the file's in place of the live mouse's. A keyboard and mouse that turns the camera itself
+// (Deadlocked's) does it outside the pad, so without them a replay of a run played with the mouse
+// drifts from the run.
+void mouse_motion(float* dx, float* dy, std::uint8_t* captured);
+
 // The keyboard and mouse for the mods (mod interface 1.2, platform/input.h's KeyboardMouse): as
 // the last frame read them; null without a window. `overlay` is set while the port's own overlay
 // or menu has the input.
