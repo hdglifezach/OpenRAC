@@ -682,8 +682,15 @@ int end_game_tick() {
         work_resumed();  // the next tick's work counts from here (performance_hint.h)
 
     // [debug tools] A paused game stays here, its last tick drawn again (frontend.h, hold).
-    if (g_window && !frontend::hold()) {
-        leave();
+    if (g_window) {
+        // OPENRAC_STUCK's watch does not take the pause for a stall.
+        stuck_held(true);
+        const bool go_on = frontend::hold();
+        stuck_held(false);
+
+        if (!go_on) {
+            leave();
+        }
     }
     // With responsive_controls, the tick about to run reads the pad as it is now: read at the last
     // tick's end, it was the wait (and the frames drawn between ticks) old, up to a tick.

@@ -162,10 +162,19 @@ void apply_teleports(std::int64_t since) {
 // The time of the last vertical blank, on the clock of steady_clock, in milliseconds.
 std::atomic<std::int64_t> g_last_blank{0};
 long g_stuck_seconds = 0;
+// OPENRAC_STUCK_LOG: the watch only writes to the log, and the game goes on.
+bool g_stuck_log_only = false;
+// The debug overlay holds the game paused (stuck_held): no blank is due, and none is waited for.
+std::atomic<bool> g_held{false};
 
 std::int64_t now_ms() {
     using namespace std::chrono;
     return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+}
+
+// Whether the blanks have stopped for longer than the watch allows (not while the game is held).
+bool stalled() {
+    return !g_held.load() && now_ms() - g_last_blank.load() > g_stuck_seconds * 1000;
 }
 
 #if !defined(_WIN32)
@@ -180,8 +189,49 @@ void on_stuck(int) {
 }
 #endif
 
+#if defined(_WIN32)
+// The game's thread's stack at one moment: where each of its frames is in the program's module,
+// innermost first.
+struct StackSample {
+    int depth = 0;
+    unsigned long long offset[24] = {};
+};
+
+// Takes one sample of `thread`'s stack, with the thread suspended: only plain stores in between,
+// nothing that logs, allocates or takes a lock the thread may hold.
+StackSample sample_stack(HANDLE thread, std::uintptr_t base) {
+    StackSample sample;
+    SuspendThread(thread);
+    CONTEXT context{};
+    context.ContextFlags = CONTEXT_FULL;
+    GetThreadContext(thread, &context);
+
+    for (int depth = 0; depth < 24 && context.Rip != 0; ++depth) {
+        sample.offset[sample.depth++] = context.Rip - base;
+        DWORD64 image = 0;
+        PRUNTIME_FUNCTION entry = RtlLookupFunctionEntry(context.Rip, &image, nullptr);
+
+        if (entry == nullptr) {
+            context.Rip = *reinterpret_cast<DWORD64*>(context.Rsp);
+            context.Rsp += 8;
+            continue;
+        }
+
+        void* handler_data = nullptr;
+        DWORD64 frame = 0;
+        RtlVirtualUnwind(
+            UNW_FLAG_NHANDLER, image, context.Rip, entry, &context, &handler_data, &frame, nullptr
+        );
+    }
+
+    ResumeThread(thread);
+    return sample;
+}
+#endif
+
 // Starts the watch over the blanks, once, from the game's thread. A pause (F5) holds the game
-// inside a blank, which looks the same: the switch is for scripted runs.
+// inside a blank, which looks the same: stuck_held tells the watch, and OPENRAC_STUCK_LOG is the
+// switch for play-tests, which go on whatever the watch sees.
 void watch_blanks() {
 #if !defined(_WIN32)
     g_game_thread = pthread_self();
@@ -191,52 +241,111 @@ void watch_blanks() {
     sigemptyset(&action.sa_mask);
     sigaction(SIGUSR2, &action, nullptr);
     std::thread([] {
+        bool told = false;  // OPENRAC_STUCK_LOG: this stall is in the log already
+
         for (;;) {
             std::this_thread::sleep_for(std::chrono::milliseconds(500));
 
-            if (now_ms() - g_last_blank.load() > g_stuck_seconds * 1000) {
-                pthread_kill(g_game_thread, SIGUSR2);
-                return;
+            if (!stalled()) {
+                // Ticking again after a stall told in the log: it says so.
+                if (told) {
+                    told = false;
+                    log::info("stuck: the game ticks again");
+                }
+
+                continue;
             }
+
+            // The log only: one line for the stall (the stack is not sampled on this system).
+            if (g_stuck_log_only) {
+                if (!told) {
+                    told = true;
+                    const crash::GameState& state = crash::state();
+                    log::warn(
+                        "stuck: no vertical blank for {} seconds (frame {}, level {}); the game "
+                        "goes on (OPENRAC_STUCK_LOG)",
+                        g_stuck_seconds,
+                        state.frame,
+                        state.level
+                    );
+                }
+
+                continue;
+            }
+
+            pthread_kill(g_game_thread, SIGUSR2);
+            return;
         }
     }).detach();
 #else
     // Windows: no signal to the game's thread, so its stack is sampled from outside, a few times
-    // (module offsets; llvm-symbolizer with the PDB names them), and the run ends.
+    // (module offsets; llvm-symbolizer with the PDB names them), and the run ends (or, with
+    // OPENRAC_STUCK_LOG, goes on, the samples in the log).
     static HANDLE game_thread;
     DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &game_thread, 0,
                     FALSE, DUPLICATE_SAME_ACCESS);
     std::thread([] {
+        bool told = false;  // OPENRAC_STUCK_LOG: this stall is in the log already
+
         for (;;) {
             std::this_thread::sleep_for(std::chrono::milliseconds(500));
-            if (now_ms() - g_last_blank.load() <= g_stuck_seconds * 1000) {
+
+            if (!stalled()) {
+                // Ticking again after a stall told in the log: it says so.
+                if (told) {
+                    told = false;
+                    log::info("stuck: the game ticks again");
+                }
+
                 continue;
             }
+
+            // A stall already told is not told again until the game has ticked.
+            if (told) {
+                continue;
+            }
+
             const auto base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+
+            if (g_stuck_log_only) {
+                told = true;
+                const crash::GameState& state = crash::state();
+                log::warn(
+                    "stuck: no vertical blank for {} seconds (frame {}, level {}); the game goes "
+                    "on (OPENRAC_STUCK_LOG); samples of the game's stack (module base {:x})",
+                    g_stuck_seconds,
+                    state.frame,
+                    state.level,
+                    static_cast<unsigned long long>(base)
+                );
+
+                // Each sample is taken with the thread suspended and written after it runs again.
+                for (int sample = 0; sample < 6; ++sample) {
+                    const StackSample at = sample_stack(game_thread, base);
+                    std::string line = std::format("stuck sample {}:", sample);
+
+                    for (int i = 0; i < at.depth; ++i) {
+                        line += std::format(" +{:x}", at.offset[i]);
+                    }
+
+                    log::warn("{}", line);
+                    std::this_thread::sleep_for(std::chrono::milliseconds(37));
+                }
+
+                continue;
+            }
+
             std::fprintf(stderr, "[error] stuck: no vertical blank for %ld seconds; samples of the game's stack (module base %llx)\n",
                          g_stuck_seconds, static_cast<unsigned long long>(base));
             for (int sample = 0; sample < 6; ++sample) {
-                SuspendThread(game_thread);
-                CONTEXT context{};
-                context.ContextFlags = CONTEXT_FULL;
-                GetThreadContext(game_thread, &context);
+                const StackSample at = sample_stack(game_thread, base);
                 std::fprintf(stderr, "[error] stuck sample %d:", sample);
-                for (int depth = 0; depth < 24 && context.Rip != 0; ++depth) {
-                    std::fprintf(stderr, " +%llx", static_cast<unsigned long long>(context.Rip - base));
-                    DWORD64 image = 0;
-                    PRUNTIME_FUNCTION entry = RtlLookupFunctionEntry(context.Rip, &image, nullptr);
-                    if (entry == nullptr) {
-                        context.Rip = *reinterpret_cast<DWORD64*>(context.Rsp);
-                        context.Rsp += 8;
-                        continue;
-                    }
-                    void* handler_data = nullptr;
-                    DWORD64 frame = 0;
-                    RtlVirtualUnwind(UNW_FLAG_NHANDLER, image, context.Rip, entry, &context,
-                                     &handler_data, &frame, nullptr);
+
+                for (int i = 0; i < at.depth; ++i) {
+                    std::fprintf(stderr, " +%llx", at.offset[i]);
                 }
+
                 std::fprintf(stderr, "\n");
-                ResumeThread(game_thread);
                 std::this_thread::sleep_for(std::chrono::milliseconds(37));
             }
             std::fflush(stderr);
@@ -269,7 +378,16 @@ void check_progress(int level, std::int64_t since, long frames) {
 }
 
 void check_stuck(int level, std::int64_t since) {
-    static const std::optional<std::string> script = env_string(env::Var::Stuck);
+    // OPENRAC_STUCK_LOG without OPENRAC_STUCK watches for 30 seconds.
+    static const std::optional<std::string> script = [] {
+        std::optional<std::string> text = env_string(env::Var::Stuck);
+
+        if (!text && env::flag(env::Var::StuckLog)) {
+            text = "30";
+        }
+
+        return text;
+    }();
     static long frames = 0;
 
     if (!script) {
@@ -277,10 +395,13 @@ void check_stuck(int level, std::int64_t since) {
     }
 
     if (g_stuck_seconds == 0) {
+        g_stuck_log_only = env::flag(env::Var::StuckLog);
         g_stuck_seconds = std::max(1l, std::strtol(script->c_str(), nullptr, 10));
         const std::size_t colon = script->find(':');
-        frames =
-            colon == std::string::npos ? 0 : std::strtol(script->c_str() + colon + 1, nullptr, 10);
+        // The FRAMES half ends the run when a menu or a cutscene lasts: not with the log only.
+        frames = colon == std::string::npos || g_stuck_log_only
+                     ? 0
+                     : std::strtol(script->c_str() + colon + 1, nullptr, 10);
         g_last_blank = now_ms();
         watch_blanks();
     }
@@ -290,6 +411,15 @@ void check_stuck(int level, std::int64_t since) {
 }
 
 }  // namespace
+
+void stuck_held(bool held) {
+    g_held = held;
+
+    // The end of a pause is a blank as good as any: the watch counts from here.
+    if (!held) {
+        g_last_blank = now_ms();
+    }
+}
 
 void run_tools() {
     const std::int64_t since = since_control();
