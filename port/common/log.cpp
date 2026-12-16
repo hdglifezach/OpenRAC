@@ -7,7 +7,12 @@
 #include "log.h"
 
 #include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstdint>
 #include <cstdlib>
+#include <cstring>
+#include <format>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -68,6 +73,25 @@ std::string find_home() {
     return h.size() > 1 ? h : std::string();
 }
 
+// How many different texts the repeat check follows at once (OPENRAC_LOG_REPEAT), how long one
+// text's window is, and how much of a held-back text its summary line repeats.
+constexpr std::size_t kRepeatSlots = 32;
+constexpr std::int64_t kRepeatWindowMs = 1000;
+constexpr std::size_t kRepeatTextBytes = 120;
+
+// One text the repeat check follows: its lines in the window now, and how many of them were held
+// back. A slot with no key is free.
+struct RepeatSlot {
+    std::uint64_t key = 0;       // the hash of its level and text (repeat_key); 0: the slot is free
+    std::int64_t window_ms = 0;  // when its window began, on elapsed_ms()'s clock
+    long seen = 0;               // the lines of the window, written or held back
+    long held = 0;               // of them, the lines not written
+    Level level = Level::Info;   // the level its lines have
+    std::size_t length = 0;      // the bytes of `text` in use
+    bool cut = false;            // the text was longer than kRepeatTextBytes
+    char text[kRepeatTextBytes + 1] = {};  // the start of the text, for the summary line
+};
+
 // The log's state. `lock` guards every part, and every writer takes it. The crash handler reads
 // `fd`, `recent`, `header_copy` and `header_length` without it (log.h), so those are fixed-size
 // storage that needs no allocation. Nothing here has a destructor that closes the file: the log
@@ -78,6 +102,12 @@ struct LogState {
     int fd = -1;                // file's descriptor, for the crash report; -1 when none is open.
     std::size_t written = 0;    // Bytes written to file since it was opened.
     bool limit_told = false;    // True once file has said it reached kSessionFileLimit.
+
+    // OPENRAC_LOG_TIME and OPENRAC_LOG_REPEAT, read at the first line unless set_timestamps and
+    // set_repeat_limit set them before: -1 not read yet.
+    int timestamps = -1;    // 1: each line starts with its time, 0: not
+    int repeat_limit = -1;  // the lines of one text written a second; 0: every line
+    std::array<RepeatSlot, kRepeatSlots> repeats{};  // the texts followed; used with a limit only
 
     // The last lines for a crash report: 200 of up to 300 bytes (60 KB), kept from the start.
     LineRing<200, 300> recent;
@@ -151,6 +181,239 @@ void to_file(std::string_view line) {
     std::fputc('\n', g_log.file);
     std::fflush(g_log.file);
     g_log.written += line.size() + 1;
+}
+
+// Returns the milliseconds since the first line that asked for the time: the log's first line, when
+// the time or the repeat check is on from the start.
+std::int64_t elapsed_ms() {
+    static const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now() - start
+    )
+        .count();
+}
+
+// Returns whether each line starts with its time, reading OPENRAC_LOG_TIME at the first call. The
+// caller holds g_log.lock.
+bool stamping() {
+    // Read once; set_timestamps may have set it before.
+    if (g_log.timestamps < 0) {
+        g_log.timestamps = env::flag(env::Var::LogTime) ? 1 : 0;
+    }
+
+    return g_log.timestamps != 0;
+}
+
+// Returns the lines of one text written a second (0: all of them), reading OPENRAC_LOG_REPEAT at
+// the first call. The caller holds g_log.lock.
+int repeat_limit() {
+    // Read once; set_repeat_limit may have set it before.
+    if (g_log.repeat_limit < 0) {
+        g_log.repeat_limit = static_cast<int>(
+            std::clamp<std::int64_t>(env::integer(env::Var::LogRepeat, 0), 0, 1'000'000'000)
+        );
+    }
+
+    return g_log.repeat_limit;
+}
+
+// Writes one line to stderr (and Android's log), to the recent lines and to the open file, with its
+// time when that is asked for. The caller holds g_log.lock.
+void emit(Level level, std::string_view message) {
+    // The seconds since the first line, "+12.345s ", or nothing.
+    char stamp[40] = "";
+
+    if (stamping()) {
+        const long long ms = elapsed_ms();
+
+        std::snprintf(stamp, sizeof(stamp), "+%lld.%03llds ", ms / 1000, ms % 1000);
+    }
+
+    // stderr gets the message as it came; %.*s takes its length as an int.
+    std::fprintf(
+        stderr,
+        "%s[%s] %.*s\n",
+        stamp,
+        prefix(level),
+        static_cast<int>(message.size()),
+        message.data()
+    );
+#if defined(__ANDROID__)
+    // The game's activity has a stderr that goes nowhere (a windowless program's is read by the
+    // launcher): Android's log (logcat) has it too. Verbose and Debug both go as its debug level.
+    const int priority = level == Level::Error  ? ANDROID_LOG_ERROR
+                         : level == Level::Warn ? ANDROID_LOG_WARN
+                         : level == Level::Info ? ANDROID_LOG_INFO
+                                                : ANDROID_LOG_DEBUG;
+    __android_log_print(
+        priority, "OpenRAC", "%.*s", static_cast<int>(message.size()), message.data()
+    );
+#endif
+    // The line kept in memory and written to the file has the home folder as ~.
+    std::string line = stamp;
+
+    line += "[";
+    line += prefix(level);
+    line += "] ";
+    line += message;
+    line = tidy(line);
+    g_log.recent.push(line);
+
+    // Past the file's size limit only warnings and errors go in; the rest stays on stderr.
+    if (g_log.written >= kSessionFileLimit && level < Level::Warn) {
+        // The file says once why its lines stop.
+        if (!g_log.limit_told) {
+            g_log.limit_told = true;
+            to_file(
+                "[warning] this session's log reached its limit: from here only warnings and "
+                "errors are written "
+                "to it (OPENRAC_LOG or a probe left on?)"
+            );
+        }
+
+        return;
+    }
+
+    to_file(line);
+}
+
+// Returns a hash of a line's level and text. From a warning up, a run of digits counts as one
+// character, so an error that differs from the last only by a number (a frame, a sector) is the
+// same text: those are the lines that repeat by the million.
+std::uint64_t repeat_key(Level level, std::string_view text) {
+    constexpr std::uint64_t kBasis = 0xcbf29ce484222325ull;
+    constexpr std::uint64_t kPrime = 0x100000001b3ull;
+    std::uint64_t hash = (kBasis ^ static_cast<unsigned char>(level)) * kPrime;
+    const bool ignore_numbers = level >= Level::Warn;
+    bool in_digits = false;
+
+    // Each character of the text; a run of digits is one '#' where numbers are ignored.
+    for (const char c : text) {
+        const bool digit = c >= '0' && c <= '9';
+
+        if (ignore_numbers && digit) {
+            // Only the run's first digit counts.
+            if (!in_digits) {
+                hash = (hash ^ static_cast<unsigned char>('#')) * kPrime;
+            }
+
+            in_digits = true;
+            continue;
+        }
+
+        in_digits = false;
+        hash = (hash ^ static_cast<unsigned char>(c)) * kPrime;
+    }
+
+    // 0 marks a free slot.
+    return hash != 0 ? hash : 1;
+}
+
+// Writes the "(repeated ...)" line for the lines a slot held back, and starts its window afresh.
+// The caller holds g_log.lock.
+void summarise(RepeatSlot& slot, std::int64_t now) {
+    // A window with nothing held back says nothing.
+    if (slot.held > 0) {
+        emit(
+            slot.level,
+            std::format(
+                "(repeated {} more times: {}{})",
+                slot.held,
+                std::string_view(slot.text, slot.length),
+                slot.cut ? " ..." : ""
+            )
+        );
+    }
+
+    slot.window_ms = now;
+    slot.seen = 0;
+    slot.held = 0;
+}
+
+// Writes the summary of every text that has lines held back. The caller holds g_log.lock.
+void summarise_all() {
+    const std::int64_t now = elapsed_ms();
+
+    // Each text followed.
+    for (RepeatSlot& slot : g_log.repeats) {
+        // A free slot holds nothing back.
+        if (slot.key != 0) {
+            summarise(slot, now);
+        }
+    }
+}
+
+// Returns whether this line is a repeat that is not written (OPENRAC_LOG_REPEAT is on): more of one
+// text than the limit allows in the second since its window began. The first lines of a text are
+// never held back. The lines held back by the texts whose second has ended are told here, before
+// this line. The caller holds g_log.lock.
+bool hold_back(Level level, std::string_view message) {
+    const std::int64_t now = elapsed_ms();
+    const long allowed = repeat_limit();
+
+    // A text whose second ended tells what it held back, whether or not it comes again.
+    for (RepeatSlot& slot : g_log.repeats) {
+        if (slot.key != 0 && slot.held > 0 && now - slot.window_ms >= kRepeatWindowMs) {
+            summarise(slot, now);
+        }
+    }
+
+    const std::uint64_t key = repeat_key(level, message);
+    RepeatSlot* found = nullptr;
+    // The slot this text takes when it is new: a free one, or the oldest.
+    RepeatSlot* victim = nullptr;
+
+    // The text's own slot, if it has one.
+    for (RepeatSlot& slot : g_log.repeats) {
+        if (slot.key == key) {
+            found = &slot;
+            break;
+        }
+
+        // A free slot first, then the one whose window began longest ago.
+        if (victim == nullptr
+            || (victim->key != 0 && (slot.key == 0 || slot.window_ms < victim->window_ms))) {
+            victim = &slot;
+        }
+    }
+
+    // A new text takes the victim's slot, whose held-back lines are told first.
+    if (found == nullptr) {
+        found = victim;
+
+        if (found->key != 0) {
+            summarise(*found, now);
+        }
+
+        const std::size_t n = std::min(message.size(), kRepeatTextBytes);
+
+        *found = RepeatSlot{};
+        found->key = key;
+        found->window_ms = now;
+        found->level = level;
+        std::memcpy(found->text, message.data(), n);
+        found->length = n;
+        found->cut = message.size() > n;
+    }
+
+    // The last window ended with nothing held back: the next one begins with this line.
+    if (now - found->window_ms >= kRepeatWindowMs) {
+        found->window_ms = now;
+        found->seen = 0;
+        found->held = 0;
+    }
+
+    ++found->seen;
+
+    // The first lines of a window are written as they come.
+    if (found->seen <= allowed) {
+        return false;
+    }
+
+    ++found->held;
+
+    return true;
 }
 
 }  // namespace
@@ -242,6 +505,43 @@ bool open_session(const fs::path& dir, const std::string& name, int keep) {
     return g_log.file != nullptr;
 }
 
+bool open_session_file(const fs::path& file) {
+    const std::scoped_lock hold(g_log.lock);
+
+    close_file();
+    std::error_code ec;
+
+    // A bare file name has no folder to make.
+    if (file.has_parent_path()) {
+        fs::create_directories(file.parent_path(), ec);
+    }
+
+    open_file(file.string().c_str(), "w");
+
+    return g_log.file != nullptr;
+}
+
+void set_timestamps(bool on) {
+    const std::scoped_lock hold(g_log.lock);
+
+    g_log.timestamps = on ? 1 : 0;
+}
+
+void set_repeat_limit(int times) {
+    const std::scoped_lock hold(g_log.lock);
+
+    // What the old limit held back is told, and the texts followed are forgotten.
+    summarise_all();
+    g_log.repeats.fill(RepeatSlot{});
+    g_log.repeat_limit = std::max(times, 0);
+}
+
+void flush_repeats() {
+    const std::scoped_lock hold(g_log.lock);
+
+    summarise_all();
+}
+
 void header(std::string_view line, bool write_it) {
     const std::string text = tidy(line);
     const std::scoped_lock hold(g_log.lock);
@@ -269,46 +569,12 @@ std::string header_text() {
 void write(Level level, std::string_view message) {
     const std::scoped_lock hold(g_log.lock);
 
-    // stderr gets the message as it came; %.*s takes its length as an int.
-    std::fprintf(
-        stderr, "[%s] %.*s\n", prefix(level), static_cast<int>(message.size()), message.data()
-    );
-#if defined(__ANDROID__)
-    // The game's activity has a stderr that goes nowhere (a windowless program's is read by the
-    // launcher): Android's log (logcat) has it too. Verbose and Debug both go as its debug level.
-    const int priority = level == Level::Error  ? ANDROID_LOG_ERROR
-                         : level == Level::Warn ? ANDROID_LOG_WARN
-                         : level == Level::Info ? ANDROID_LOG_INFO
-                                                : ANDROID_LOG_DEBUG;
-    __android_log_print(
-        priority, "OpenRAC", "%.*s", static_cast<int>(message.size()), message.data()
-    );
-#endif
-    // The line kept in memory and written to the file has the home folder as ~.
-    std::string line = "[";
-
-    line += prefix(level);
-    line += "] ";
-    line += message;
-    line = tidy(line);
-    g_log.recent.push(line);
-
-    // Past the file's size limit only warnings and errors go in; the rest stays on stderr.
-    if (g_log.written >= kSessionFileLimit && level < Level::Warn) {
-        // The file says once why its lines stop.
-        if (!g_log.limit_told) {
-            g_log.limit_told = true;
-            to_file(
-                "[warning] this session's log reached its limit: from here only warnings and "
-                "errors are written "
-                "to it (OPENRAC_LOG or a probe left on?)"
-            );
-        }
-
+    // With OPENRAC_LOG_REPEAT, the repeats of a text past the limit are told in one line, later.
+    if (repeat_limit() > 0 && hold_back(level, message)) {
         return;
     }
 
-    to_file(line);
+    emit(level, message);
 }
 
 void fatal(std::string_view message) {

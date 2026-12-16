@@ -351,15 +351,29 @@ bool updating_moby(crash::Moby& out) {
 }
 
 // This run's log (common/log.h: the earlier runs' moved along) and its header; crash reports go
-// to <data>/crashes (common/crash.h).
+// to <data>/crashes (common/crash.h). OPENRAC_LOG_FILE names the log file instead (begun afresh,
+// nothing moved along) and OPENRAC_CRASH_DIR the crash reports' folder, so a play-test keeps both
+// in its own folder.
 void open_session(int argc, char** argv) {
     const long offset = crash::local_offset();
     char started[40];
     crash::format_time(static_cast<long long>(std::time(nullptr)), offset, started, sizeof(started));
-    if (!log::open_session(g_options.data, program_name(), 5)) {
-        log::warn("the log cannot be written in {}", g_options.data.string());
+    const std::optional<std::filesystem::path> log_file = env::path(env::Var::LogFile);
+    const bool own_file = log_file && !log_file->empty();
+    const bool opened = own_file ? log::open_session_file(*log_file)
+                                 : log::open_session(g_options.data, program_name(), 5);
+    if (!opened) {
+        log::warn(
+            "the log cannot be written in {}",
+            own_file ? log_file->string() : g_options.data.string()
+        );
     }
-    crash::configure(g_options.data / "crashes", program_name(), started);
+    const std::optional<std::filesystem::path> crash_dir = env::path(env::Var::CrashDir);
+    crash::configure(
+        crash_dir && !crash_dir->empty() ? *crash_dir : g_options.data / "crashes",
+        program_name(),
+        started
+    );
 #ifdef OPENRAC_FRONTEND
     frontend::debug_overlay::set_picker_report_folder(g_options.data.string());
 #endif

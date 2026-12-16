@@ -51,6 +51,11 @@ inline bool verbose_on() {
 // stops it. It takes the place of the session's file, and the file's size limit counts afresh.
 void set_file(const char* path);
 
+// Opens exactly `file` as this run's log, begun afresh (an earlier one of that name is written
+// over, nothing is moved along), its folder made. For OPENRAC_LOG_FILE. False when it cannot be
+// written (the messages still go to stderr).
+bool open_session_file(const std::filesystem::path& file);
+
 // Moves the earlier sessions' logs along (`<name>.log` to `<name>.1.log`, ..., the one past
 // `<name>.<keep>.log` removed) and opens `<dir>/<name>.log` new for this one. False when it cannot
 // be written (the messages still go to stderr).
@@ -79,6 +84,21 @@ inline constexpr std::size_t kSessionFileLimit = std::size_t{32} * 1024 * 1024;
 std::string tidy(std::string_view text);
 // Returns the home folder tidy() replaces (empty: none known), found at the first call.
 const std::string& home();
+
+// Puts the seconds since the log's first line, as "+123.456s ", before every line on stderr, in the
+// file and in the recent lines (OPENRAC_LOG_TIME, which is read at the first line when this is not
+// called).
+void set_timestamps(bool on);
+
+// Holds back identical lines (OPENRAC_LOG_REPEAT, which is read at the first line when this is not
+// called): the first `times` lines of one text in a second are written as they come, the rest of
+// that second as one "(repeated N more times: ...)" line once the second has ended. An error or a
+// warning that differs from another only by its numbers is the same text. 0 or less writes every
+// line. The held-back counts of the lines already seen are told first, so none is lost.
+void set_repeat_limit(int times);
+// Writes the "(repeated ...)" line of every text with lines held back, now (at the end of a run, or
+// when a test wants them). Does nothing when no line is held back.
+void flush_repeats();
 
 // A line that would come every frame, said only the first `times` times in a run:
 //     static log::Capped told(100);
