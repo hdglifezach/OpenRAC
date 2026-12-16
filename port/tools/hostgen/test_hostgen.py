@@ -5550,6 +5550,23 @@ class FromAssembly(unittest.TestCase):
 
 
 class Decoding(unittest.TestCase):
+    def test_optional_vector_output_accepts_port_stack(self):
+        import asmc
+
+        tr = mock.Mock()
+        tr.R.side_effect = lambda n: f"r{n}"
+        branch = asm.decode(0x5CC00001, 0x51B818)  # bgtzl a2, pc+8
+        tr.at.return_value = asm.decode(0xF8DB0000, 0x51B81C)  # sqc2 vf27, 0(a2)
+        check = asmc.Translator.control(tr, branch, ["store();"])[0]
+        self.assertIn("(openrac_s64)r6 > 0", check)
+        self.assertIn("(gaddr)r6 >= GUEST_STACK_BOTTOM", check)
+        self.assertIn("(gaddr)r6 < GUEST_STACK_TOP", check)
+        other = asm.decode(0x5CC00002, 0x51B818)
+        self.assertNotIn("GUEST_STACK", asmc.Translator.control(tr, other, ["store();"])[0])
+        for word in (0, 0xF8BB0000):  # nop or store through a1
+            tr.at.return_value = asm.decode(word, 0x51B81C)
+            self.assertNotIn("GUEST_STACK", asmc.Translator.control(tr, branch, [])[0])
+
     def test_words(self):
         cases = {
             0x27BDFFE0: ("addiu", dict(rs=29, rt=29, imm=-32)),

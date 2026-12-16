@@ -1399,6 +1399,16 @@ class Translator:
                 "bltz": f"(openrac_s64){R(ins.rs)} < 0", "bgez": f"(openrac_s64){R(ins.rs)} >= 0",
                 "bc1t": "fcc_", "bc1f": "!fcc_",
             }[op[:-1] if ins.likely else op]
+            # A bgtzl to the fall-through guarding a vector store through the tested
+            # register is an optional output pointer (Deadlocked's cuboid test at
+            # 0x0051B818 on Ghost Station). Retail's stack is positive. The port's
+            # is sign-extended from 0xE00xxxxx, so a signed test skips the store.
+            # Keep null, negative sentinels and ordinary signed branches unchanged.
+            if op == "bgtzl" and ins.target == a + 8:
+                slot = self.at(a + 4)
+                if slot.op == "sqc2" and slot.rs == ins.rs:
+                    ptr = f"(gaddr){R(ins.rs)}"
+                    cond += f" || ({ptr} >= GUEST_STACK_BOTTOM && {ptr} < GUEST_STACK_TOP)"
             go = f"goto L_{ins.target & 0xFFFFFFFF:08X};"
             if op in ("beq", "beql") and ins.rs == ins.rt:
                 return delay + [go]
