@@ -4430,9 +4430,27 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
         static_cast<float>((s.fog_colour >> 16) & 0xFF)
     );
 
+    // Deadlocked's bloom levels (the width-keyed targets, kept in floats): the chip writes each
+    // draw's colour cut to a whole number, and those levels hold colours of about 1, where the cut
+    // is a third of the light. Kept whole, the blur passes' sums came out ~1.4 times retail's.
+    const auto& bloom_blocks = m_config.width_keyed_blocks;
+    const bool bloom_level =
+        s.target != 0
+        && std::find(bloom_blocks.begin(), bloom_blocks.end(), s.target & 0xFFFFFu)
+               != bloom_blocks.end();
+
     // Blending follows the draw's blend; an equation GL cannot match exactly is logged.
     if (s.blend.enabled) {
         GlBlend b = translate_blend(s.blend);
+
+        // Cs FIX (+ Cd) into a bloom level: the shader cuts Cs FIX >> 7 (SourceScale::Fix) and GL
+        // adds Cd, a whole number already.
+        if (bloom_level && b.src == GL_CONSTANT_ALPHA && b.source_scale == SourceScale::None
+            && b.equation == GL_FUNC_ADD && (b.dst == GL_ONE || b.dst == GL_ZERO)) {
+            b.src = GL_ONE;
+            b.source_scale = SourceScale::Fix;
+            b.fix = s.blend.constant;
+        }
 
         // A glow drawn after the game rebuilt the frame's alpha from its depth: Cs * Ad with Ad
         // from the world's depth under the pixel, the shader's (SourceScale::DepthAlpha). GL's
@@ -4536,7 +4554,12 @@ std::array<unsigned, 2> DirectRenderer::apply(const DirectState& s, RenderState&
         glUniform1f(m_uniforms.source_fix, b.fix);
     } else {
         glDisable(GL_BLEND);
-        glUniform1i(m_uniforms.source_scale, 0);
+        // A copy into a bloom level is cut to whole numbers too (FIX 0x80: Cs as it is).
+        glUniform1i(
+            m_uniforms.source_scale,
+            bloom_level ? static_cast<GLint>(SourceScale::Fix) : 0
+        );
+        glUniform1f(m_uniforms.source_fix, 1.0f);
     }
 
     // The alpha-fail policy decides whether each draw needs to enable depth testing.
