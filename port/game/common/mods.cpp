@@ -2148,6 +2148,12 @@ std::atomic<bool> g_hotkey_save_wanted{false};
 std::mutex g_hotkey_result_lock;
 HotkeySavestateResult g_hotkey_result;
 
+// OPENRAC_MARK_SAVESTATE: a bug mark asks (the window's thread) for its state, in this file; the
+// next tick boundary writes it, whether OPENRAC_SAVESTATE_HOTKEY_DIR is set or not.
+std::atomic<bool> g_mark_save_wanted{false};
+std::mutex g_mark_save_lock;
+std::string g_mark_save_file;
+
 std::optional<std::string> hotkey_dir() {
     static const std::optional<std::string> dir = [] {
         const std::optional<std::string_view> v = env::value(env::Var::SavestateHotkeyDir);
@@ -2157,6 +2163,30 @@ std::optional<std::string> hotkey_dir() {
 }
 
 void hotkey_savestate(const Host* host, std::uint32_t tick, std::uint32_t boundary) {
+    // A bug mark's state first (OPENRAC_MARK_SAVESTATE): its file is beside the mark's picture.
+    if (g_mark_save_wanted.exchange(false)) {
+        std::string file;
+        {
+            const std::lock_guard<std::mutex> lock(g_mark_save_lock);
+            file = g_mark_save_file;
+        }
+        std::error_code ec;
+        fs::create_directories(fs::path(file).parent_path(), ec);
+        const bool ok = !file.empty() && debug_save(host, tick, boundary, file);
+        if (ok) {
+            log::info(
+                "savestate saved: {} (mark at frame {}, level {}; load: OPENRAC_SAVESTATE_LOAD={})",
+                file,
+                tick,
+                host->loaded_level(),
+                file
+            );
+        } else {
+            log::error("savestate: the mark at frame {} could not write {}", tick, file);
+        }
+        const std::lock_guard<std::mutex> lock(g_hotkey_result_lock);
+        g_hotkey_result = HotkeySavestateResult{.done = true, .ok = ok, .file = file};
+    }
     const std::optional<std::string> dir = hotkey_dir();
     if (!dir || !g_hotkey_save_wanted.exchange(false)) {
         return;
@@ -2315,6 +2345,14 @@ void request_hotkey_savestate() {
     if (hotkey_savestate_enabled()) {
         g_hotkey_save_wanted = true;
     }
+}
+
+void request_mark_savestate(const std::string& file) {
+    {
+        const std::lock_guard<std::mutex> lock(g_mark_save_lock);
+        g_mark_save_file = file;
+    }
+    g_mark_save_wanted = true;
 }
 
 HotkeySavestateResult take_hotkey_savestate_result() {

@@ -277,6 +277,9 @@ struct HotkeySavestateResult {
     std::string file{};
 };
 HotkeySavestateResult take_hotkey_savestate_result();
+// OPENRAC_MARK_SAVESTATE (play-tests): the bug mark's test save state, written to `file` at the
+// next tick boundary like F8's; its result is told through take_hotkey_savestate_result too.
+void request_mark_savestate(const std::string& file);
 
 // The mods' tabs in OpenRAC's menu (developer_menu).
 const std::vector<DeveloperMenu>& developer_menus();

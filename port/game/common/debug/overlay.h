@@ -389,6 +389,12 @@ struct State {
     std::optional<std::uint64_t> shot_tick;  // write the next frame under this tick's name
     // Only this part of it: left, top, width, height in pixels from the top left (a photo's crop).
     std::optional<std::array<int, 4>> shot_crop;
+    // Bug marks (OPENRAC_MARK_KEY): the key's presses so far, and where the picture of the one
+    // being written goes (the next frame writes it here, in place of a screenshot's name), and its
+    // test save state's file (asked for once the picture is written; OPENRAC_MARK_SAVESTATE).
+    int marks = 0;
+    std::string mark_picture;
+    std::string mark_state;
     std::uint64_t shot_every = 0;            // OPENRAC_OVERLAY_SHOT=N:PREFIX
     std::string shot_prefix;                 // the start of their file names
     std::uint64_t shot_from = 0;             // OPENRAC_SHOT_FROM: the first tick written
