@@ -2061,7 +2061,9 @@ class Translator:
         callee reads above its own frame (the size its prologue takes off $sp). The levels' copy of
         frontbin's func_003910C0 (func_L01_00412C08, the help frames) reads a ninth from 0x60($sp)
         under a 0x60-byte frame; translated with eight, its C callers' ninth never reached it
-        (#719). Only loads count, within sixteen doublewords of the frame (Veldin's func_L01_004DD130 reads eleven)."""
+        (#719). Only loads count, within thirty-two doublewords of the frame (Veldin's func_L01_004DD130 reads eleven;
+        Deadlocked's blur pass builder func_004F7B40 reads twenty-four, its v-offset passes' corners from the last
+        eight: within sixteen they read whatever the guest stack held, and the bloom drew ghost squares)."""
         frame = None
         for a in range(self.entry_addr, self.entry_addr + 32, 4):
             ins = self.at(a)
@@ -2093,7 +2095,7 @@ class Translator:
             if width is None or ins.rs != 29:
                 continue
             off = ins.imm - frame
-            if 0 <= off < 128:
+            if 0 <= off < 256:
                 most = max(most, (off + width + 7) // 8)
         return most
 

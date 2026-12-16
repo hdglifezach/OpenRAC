@@ -4279,6 +4279,40 @@ class FromAssembly(unittest.TestCase):
         self.assertIn("func_00100000(int a0, int a1, int a2, int a3, int a4, int a5, int a6, int a7, int a8)",
                       self.last_generated)
 
+    def test_stack_arguments_past_sixteen_doublewords(self):
+        # asm.stack_arguments: Deadlocked's blur pass builder (func_004F7B40) reads twenty-four
+        # doublewords of its caller's frame; counted only within sixteen, its last eight (the
+        # v-offset passes' corners) were never passed and read stale guest stack.
+        functions = {"func_00100000": (0x100000, """
+            addiu $29, $29, -16
+            ld $2, 200($29)
+            jr $31
+            addiu $29, $29, 16
+        """), "func_00100100": (0x100100, """
+            addiu $29, $29, -208
+            sd $31, 200($29)
+            addiu $2, $0, 42
+            sd $2, 184($29)
+            jal func_00100000
+            nop
+            ld $31, 200($29)
+            jr $31
+            addiu $29, $29, 208
+        """)}
+        c = """
+            INCLUDE_ASM("asm", func_00100000);
+            INCLUDE_ASM("asm", func_00100100);
+            extern int func_00100100(void);
+            int test_main(void) {
+                test_print(func_00100100());
+                return 0;
+            }
+        """
+        config = {"asm": {**ASM_CONFIG["asm"], "live_arguments": True, "stack_arguments": True}}
+        out = self.run_asm(c, functions, config=config)
+        self.assertEqual(out, ["42"])
+        self.assertIn("int a30, int a31)", self.last_generated)
+
     def test_signature_check_finds_a_float_result_an_int_signature_drops(self):
         allow = dict(ASM_CONFIG["asm"], signature_check=True,
                      signature_allow={"func_00100100": "the test: the finding itself"})
