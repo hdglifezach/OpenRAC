@@ -31,6 +31,7 @@
 #include <utility>
 #include <vector>
 
+#include "common/crash.h"
 #include "common/env.h"
 #include "common/log.h"
 #include "common/stats.h"
@@ -651,6 +652,85 @@ std::string shot_name(std::uint64_t tick, bool enhanced) {
     return std::string(text.begin(), text.end());
 }
 
+// OPENRAC_MARK_KEY: the SDL key of the bug mark, or SDLK_UNKNOWN when none is set or the name is
+// not an SDL key name.
+SDL_Keycode mark_key() {
+    static const SDL_Keycode key = []() -> SDL_Keycode {
+        const std::optional<std::string_view> name = env::value(env::Var::MarkKey);
+
+        // Unset or empty: there is no mark key.
+        if (!name || name->empty()) {
+            return SDLK_UNKNOWN;
+        }
+
+        const SDL_Keycode found = SDL_GetKeyFromName(std::string(*name).c_str());
+
+        if (found == SDLK_UNKNOWN) {
+            log::warn("OPENRAC_MARK_KEY: '{}' is not an SDL key name", *name);
+        }
+
+        return found;
+    }();
+
+    return key;
+}
+
+// Returns the folder of the bug marks' files: OPENRAC_MARK_DIR, else `marks` in the screenshots'.
+std::filesystem::path mark_folder() {
+    const std::optional<std::filesystem::path> dir = env::path(env::Var::MarkDir);
+
+    // A folder named is used as it is.
+    if (dir && !dir->empty()) {
+        return *dir;
+    }
+
+    return program::screenshots_dir() / "marks";
+}
+
+// A bug mark (OPENRAC_MARK_KEY): the moment goes to the log in one line, with the frame and what a
+// crash report would say of it (level, game mode, hero, camera), and the next frame drawn writes
+// the window's own picture, as F12's does, to <folder>/mark_<N>.png. With OPENRAC_MARK_SAVESTATE a
+// test save state follows the picture, to mark_<N>.state. Without it nothing is rebuilt and no
+// sound is cut.
+void bug_mark() {
+    const crash::GameState& game = crash::state();
+    const int n = ++s.marks;
+    const std::filesystem::path folder = mark_folder();
+    std::error_code error;
+    std::filesystem::create_directories(folder, error);
+
+    // A path as UTF-8 text, as shot_name gives its own.
+    const auto text_of = [](const std::filesystem::path& path) {
+        const std::u8string text = path.u8string();
+        return std::string(text.begin(), text.end());
+    };
+    // "x,y,z", or "-" when the game did not say.
+    const auto place = [](bool known, const float* v) {
+        return known ? std::format("{:.2f},{:.2f},{:.2f}", v[0], v[1], v[2]) : std::string("-");
+    };
+
+    log::info(
+        "[MARK {}] frame {} level {} mode {} hero {} cam {}",
+        n,
+        s.tick,
+        game.level,
+        game.has_mode ? std::to_string(game.mode) : "-",
+        place(game.has_hero, game.hero),
+        place(game.has_camera, game.camera)
+    );
+    s.mark_picture = text_of(folder / std::format("mark_{:03}.png", n));
+    s.mark_state = env::flag(env::Var::MarkSavestate)
+                       ? text_of(folder / std::format("mark_{:03}.state", n))
+                       : std::string();
+    s.shot_tick = s.tick;
+    notify({
+        .id = "bug_mark",
+        .title = std::format("Bug mark {}", n),
+        .tone = Tone::Info,
+        .seconds = 2.0,
+    });
+}
+
 // Photos written on the writer's thread that could not be: told on the next frame.
 std::atomic<int> g_photo_write_failures{0};
 
@@ -1000,6 +1080,15 @@ bool event(const SDL_Event& e) {
     }
     // Photo mode's keys, buttons and mouse while the menu is shut (debug/photo_mode.cpp).
     if (s.photo.on && !s.menu_open && (photo_gallery_event(e) || photo_mode_event(e))) {
+        return true;
+    }
+    // Play-tests (OPENRAC_MARK_KEY): the bug-mark key, with no modifier keys, marks this moment: a
+    // log line, the window's picture and, with OPENRAC_MARK_SAVESTATE, a test state. It comes
+    // before the save state's F8 below (the mark's state is its own) and before Faster's.
+    if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && mark_key() != SDLK_UNKNOWN
+        && e.key.key == mark_key()
+        && (e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_SHIFT | SDL_KMOD_GUI)) == 0) {
+        bug_mark();
         return true;
     }
     // Play-tests (OPENRAC_SAVESTATE_HOTKEY_DIR): F8 with no modifier keys saves a test state of
@@ -1355,7 +1444,10 @@ bool prepared_screenshot_pending() {
 
 void finish_prepared_screenshot(const Shown& shown) {
     if (s.shot_tick) {
-        const std::string path = shot_name(*s.shot_tick, shown.enhanced_graphics);
+        // A bug mark's picture has the name the mark made; a screenshot's is made from its tick.
+        const bool mark = !s.mark_picture.empty();
+        const std::string path = mark ? std::exchange(s.mark_picture, {})
+                                      : shot_name(*s.shot_tick, shown.enhanced_graphics);
         const bool photo = s.photo.on;
         const std::vector<png_text::Entry> details = std::exchange(s.photo.details, {});
         const bool saved = write_window(
@@ -1371,12 +1463,20 @@ void finish_prepared_screenshot(const Shown& shown) {
             },
             details
         );
+        // A bug mark's test save state (OPENRAC_MARK_SAVESTATE) is asked for once its picture is
+        // written: it rebuilds the renderer, which the picture is taken before.
+        if (mark && !s.mark_state.empty()) {
+            mods::request_mark_savestate(std::exchange(s.mark_state, {}));
+        }
         // Photo mode's own print says a photo was saved; a failure is still told.
         if (!photo || !saved) {
+            const char* title = saved ? (mark ? "Bug mark saved" : "Screenshot saved")
+                                      : (mark ? "The bug mark could not be saved"
+                                              : "The screenshot could not be saved");
             notify({
-                .title = saved ? "Screenshot saved" : "The screenshot could not be saved",
+                .title = title,
                 .text = saved ? path.substr(path.find_last_of("/\\") + 1) : path,
-                .where = saved ? program::kFilesHint : std::string(),
+                .where = saved && !mark ? program::kFilesHint : std::string(),
                 .tone = saved ? Tone::Done : Tone::Error,
                 .seconds = saved ? 3.0 : 8.0,
             });
