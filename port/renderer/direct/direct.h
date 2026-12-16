@@ -382,10 +382,12 @@ public:
     // The target the frame is drawn into (RenderTarget): the picture's width as a part of it, and
     // whether a scissor of the screen's whole width is cut at the target's sides instead
     // (wide_2d). Says which of the chip's pixel columns a draw in the frame can reach
-    // (covers_no_pixel).
-    void set_picture(float picture_scale_x, bool wide_2d) {
+    // (covers_no_pixel). `full_width_world`: the game drew its world across the whole target (its
+    // own wide mode, FrameInput::place_hud), so the frame is the game's picture edge to edge.
+    void set_picture(float picture_scale_x, bool wide_2d, bool full_width_world = false) {
         m_picture_scale_x = picture_scale_x;
         m_wide_2d = wide_2d;
+        m_full_width_world = full_width_world;
     }
 
     // Mobys the game drew while rendering to a texture: a marker of the same form, kMobyMarker in
@@ -541,6 +543,7 @@ private:
     void note_texel_span(std::initializer_list<const GsVertex*> corners);
     float m_picture_scale_x = 1.0f;  // set_picture
     bool m_wide_2d = false;          // set_picture
+    bool m_full_width_world = false;  // set_picture
     // Draws a sprite between two corners, or skips it when the frame already holds it.
     void emit_sprite(const GsVertex& a, const GsVertex& b);
     // Draws a line as a quad one pixel wide.

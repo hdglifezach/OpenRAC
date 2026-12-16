@@ -2767,8 +2767,12 @@ DirectVertex GifInterpreter::convert(const GsVertex& v) const {
         // (the frame shrunk to 256 x 256 at block 0x3340, which the Aranos Prison energy fields
         // refract while they appear, sampling it where their quads lie in the game's picture) took
         // the whole wide target, so the fields showed the scene shifted out from the middle: dark
-        // pillars where the floor was, black discs.
-        if (offscreen && m_picture_scale_x > 0.0f && m_picture_scale_x < 1.0f) {
+        // pillars where the floor was, black discs. A game that draws its world across the whole
+        // target in its own wide mode (Deadlocked's, FrameInput::place_hud) has its picture edge to
+        // edge: its bloom's downsample read the middle three quarters and spread them over the
+        // screen, every glow off its light.
+        if (offscreen && !m_full_width_world && m_picture_scale_x > 0.0f
+            && m_picture_scale_x < 1.0f) {
             out.s = 0.5f + (out.s - 0.5f) * m_picture_scale_x;
         }
 
@@ -4025,7 +4029,9 @@ void DirectRenderer::prepare(const FrameInput& input, RenderState& state) {
     fit_offscreen(state.target.height);
     m_interpreter->set_ui_quads(input.ui_quads);
     m_interpreter->set_screen_mobys(static_cast<bool>(input.screen_mobys));
-    m_interpreter->set_picture(state.target.picture_scale_x, state.target.wide_2d);
+    m_interpreter->set_picture(
+        state.target.picture_scale_x, state.target.wide_2d, input.place_hud
+    );
     m_interpreter->set_over_world(std::exchange(m_world_split, false) && input.level_drawn);
     m_interpreter->set_over_last_picture(input.over_last_picture);
     m_frame = &input;
