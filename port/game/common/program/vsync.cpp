@@ -9,6 +9,7 @@
 // docs/port/DEBUGGING.md), and ends the program at --frames or when the window closes (finish,
 // leave).
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -288,6 +289,8 @@ void finish() {
     write_reach();
     write_state_dump();
     openrac_guest_report_missing();
+    // Lines held back by OPENRAC_LOG_REPEAT are told before the last one.
+    log::flush_repeats();
     // Frames a second since the program started, load times included: how fast a scripted run
     // (OPENRAC_UNCAPPED, OPENRAC_NO_RENDER) plays.
     const double seconds =
@@ -467,6 +470,10 @@ int end_game_tick() {
 
         if (level != OPENRAC_OVERLAY_EXE) {
             log::info("now playing level {}", level);
+            // For a play-test's report: where in the log a level began, and its name.
+            log::info(
+                "level {} entered ({}) at frame {}", level, openrac_game_level_name(level), g_frame
+            );
         }
     }
 
@@ -599,7 +606,23 @@ int end_game_tick() {
         const double ms = duration<double, std::milli>(now - hitch_from).count();
 
         if (ms > 1.25 * 1000.0 / tick_rate()) {
-            log::info("frame {}: {:.1f} ms", g_frame, ms);
+            // The level, and where the time went from the clocks the tick already keeps: the game's
+            // own code since the last wait ended (`game`), this tick's picture and its resources
+            // (`port`: from entering this function to here), and the rest (`wait`: the pacing wait
+            // and the frames drawn between ticks, where a slow display or a stalled GPU shows).
+            // Nothing is flushed or synchronised to measure it.
+            const double game_ms = tick_work * 1000.0;
+            const double port_ms = duration<double, std::milli>(now - entered).count();
+            const int hitch_level = openrac_game_loaded_overlay();
+            log::info(
+                "frame {}: {:.1f} ms (level {}, game {:.1f} ms, port {:.1f} ms, wait {:.1f} ms)",
+                g_frame,
+                ms,
+                hitch_level == OPENRAC_OVERLAY_EXE ? -1 : hitch_level,
+                game_ms,
+                port_ms,
+                std::max(0.0, ms - game_ms - port_ms)
+            );
         }
     }
 
