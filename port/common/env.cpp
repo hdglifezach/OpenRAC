@@ -87,6 +87,9 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
     {Var::ControlFrames, "OPENRAC_CONTROL_FRAMES",
      Kind::Integer, Truth::NotAFlag, "never",
      "the run ends this many frames after the player gets control"},
+    {Var::CrashDir, "OPENRAC_CRASH_DIR",
+     Kind::Path, Truth::NotAFlag, "<data>/crashes",
+     "DIR: where crash reports are written, in place of the data folder's crashes (play-tests: one folder a session)"},
     {Var::CrashTest, "OPENRAC_CRASH_TEST",
      Kind::Text, Truth::NotAFlag, "none",
      "KIND:FRAME: stops the program on purpose at that frame, to test the crash report"},
@@ -266,9 +269,27 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
     {Var::Log, "OPENRAC_LOG",
      Kind::Text, Truth::NotAFlag, "info",
      "the log's level: verbose or debug"},
+    {Var::LogFile, "OPENRAC_LOG_FILE",
+     Kind::Path, Truth::NotAFlag, "the data folder's <program>.log",
+     "FILE: this run's log file, begun afresh, in place of the data folder's rotating session log (play-tests: one file a session)"},
+    {Var::LogRepeat, "OPENRAC_LOG_REPEAT",
+     Kind::Integer, Truth::NotAFlag, "0 (every line)",
+     "N: after N identical lines in a second the log writes one \"(repeated M more times)\" line for the rest of that second; 0 writes every line; errors that differ only by numbers count as identical"},
+    {Var::LogTime, "OPENRAC_LOG_TIME",
+     Kind::Flag, Truth::Set, "off",
+     "each log line starts with the seconds since the log's first line (+123.456s), on stderr, in the file and in crash reports"},
     {Var::MapWatch, "OPENRAC_MAP_WATCH",
      Kind::Flag, Truth::Set, "off",
      "rac2 NTSC v1.01: logs a level's map run list and the first frame it is damaged (T-41)"},
+    {Var::MarkDir, "OPENRAC_MARK_DIR",
+     Kind::Path, Truth::NotAFlag, "marks in the screenshots folder",
+     "DIR: where OPENRAC_MARK_KEY writes mark_<N>.png (and .state with OPENRAC_MARK_SAVESTATE)"},
+    {Var::MarkKey, "OPENRAC_MARK_KEY",
+     Kind::Text, Truth::NotAFlag, "off",
+     "KEY (an SDL key name: F8): that key, with no modifier keys held, logs [MARK n] with the frame, level, hero and camera and writes the window's own picture (as F12's) to OPENRAC_MARK_DIR; play-tests"},
+    {Var::MarkSavestate, "OPENRAC_MARK_SAVESTATE",
+     Kind::Flag, Truth::Set, "off",
+     "each bug mark also writes a test save state beside its picture, as F8's save state does (sounds cut, the renderer rebuilt)"},
     {Var::MeatProxyReview, "OPENRAC_MEAT_PROXY_REVIEW",
      Kind::Path, Truth::NotAFlag, "meat-proxy-review.json in the system temp folder",
      "JSON task queue and saved feedback for the developer review panel"},
@@ -334,6 +355,9 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
      Kind::Text, Truth::NotAFlag, "off",
      "1 or ITEM,...: Going Commando's widened target picks that took an enemy off screen, on "
      "stderr; the items listed widened as if a mod asked"},
+    {Var::Playtest, "OPENRAC_PLAYTEST",
+     Kind::Flag, Truth::NotEmptyOrZero, "off",
+     "the play-test profile: sets what is not set of OPENRAC_LOG=verbose, _HITCH, _FPS, _DEBUG, _TRACE_INPUT, _AUDIO_STATS, _LOG_TIME, _LOG_REPEAT=20 and _MARK_KEY=F8; a switch set by hand keeps its value"},
     {Var::PlayTrace, "OPENRAC_PLAY_TRACE",
      Kind::Text, Truth::NotAFlag, "off",
      "WHAT,...: Going Commando's play calls run without a mod, on stderr (PTRACE lines)"},
@@ -571,6 +595,9 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
     {Var::Stuck, "OPENRAC_STUCK",
      Kind::Text, Truth::NotAFlag, "none",
      "SECONDS[:FRAMES]: a report and the end when no tick comes for SECONDS, or no control or new level for FRAMES"},
+    {Var::StuckLog, "OPENRAC_STUCK_LOG",
+     Kind::Flag, Truth::Set, "off",
+     "OPENRAC_STUCK only logs (30 s when STUCK is unset): a warning with samples of the game's stack, the game goes on; menus, pauses and the frames half are ignored"},
     {Var::SunDepthClamp, "OPENRAC_SUN_DEPTH_CLAMP",
      Kind::Flag, Truth::One, "off",
      "enables hardware depth clamp on Vulkan directional shadow maps"},
@@ -756,6 +783,52 @@ struct StoredValue {
 
 using Snapshot = std::array<StoredValue, kVariableCount>;
 
+// One switch of the play-test profile (OPENRAC_PLAYTEST) and the value it gets when nobody set it.
+struct ProfileSwitch {
+    Var var;
+    std::string_view value;
+};
+
+// What OPENRAC_PLAYTEST turns on: the cheap logging the owner's play-test kit leaves on for hours
+// (playtest kit PLAY.bat), and the bug-mark key. Nothing that writes a large file, changes how the
+// game fails or needs a path.
+constexpr std::array<ProfileSwitch, 9> kPlaytestProfile = {{
+    {Var::Log, "verbose"},
+    {Var::Hitch, "1"},
+    {Var::Fps, "1"},
+    {Var::Debug, "1"},
+    {Var::TraceInput, "1"},
+    {Var::AudioStats, "1"},
+    {Var::LogTime, "1"},
+    {Var::LogRepeat, "20"},
+    {Var::MarkKey, "F8"},
+}};
+
+// Gives each switch of the play-test profile its value, unless the environment already set it (to
+// anything, the empty string included): a switch set by hand wins. The value also goes into the
+// process's own environment, for the code that still reads that itself (rac4's pad.c reads
+// OPENRAC_TRACE_INPUT with getenv).
+void apply_playtest_profile(Snapshot& values) {
+    // Each switch of the profile.
+    for (const ProfileSwitch& sw : kPlaytestProfile) {
+        StoredValue& stored = values[index(sw.var)];
+
+        // Set by hand: kept as it is.
+        if (stored.text) {
+            continue;
+        }
+
+        stored.text = std::string(sw.value);
+        const std::string name(kVariables[index(sw.var)].name);
+        const std::string value(sw.value);
+#if defined(_WIN32)
+        _putenv_s(name.c_str(), value.c_str());
+#else
+        setenv(name.c_str(), value.c_str(), 0);
+#endif
+    }
+}
+
 // Reads every variable of the table from the environment.
 Snapshot read_environment() {
     Snapshot values;
@@ -790,6 +863,13 @@ Snapshot read_environment() {
             }
 #endif
         }
+    }
+
+    // OPENRAC_PLAYTEST: the profile fills in what was not set, once all the rows are read.
+    const std::optional<std::string>& playtest = values[index(Var::Playtest)].text;
+
+    if (playtest && reads_as_on(Truth::NotEmptyOrZero, std::string_view(*playtest))) {
+        apply_playtest_profile(values);
     }
 
     return values;
