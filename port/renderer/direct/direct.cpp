@@ -1508,9 +1508,12 @@ void GifInterpreter::place_hud(float shift) {
     for (std::uint32_t di = 0; di < m_draws.size(); ++di) {
         const DirectDraw& d = m_draws[di];
         // A layer laid over the frame by its alpha (Deadlocked's gas, Night Flight's rain) is
-        // tiled across the whole picture: no HUD element.
-        if (d.count == 0 || d.vertexless() || d.state.target != 0 || d.state.whole
-            || d.state.picture
+        // tiled across the whole picture: no HUD element. Nor is a draw textured from an off-screen
+        // target: Deadlocked's bloom adds its blurred frame back in columns across the whole
+        // picture (with the VU1 kick), each narrower than it, which joined every element into one
+        // and kept the HUD at its 4:3 places.
+        if (d.count == 0 || d.vertexless() || d.state.target != 0 || d.state.source != 0
+            || d.state.whole || d.state.picture
             || (d.state.blend.enabled
                 && d.state.blend.weight == BlendWeight::DestinationAlpha)) {
             continue;
